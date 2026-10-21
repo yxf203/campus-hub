@@ -1,0 +1,35 @@
+version: 1
+phase: development-login-framework
+language: zh-CN
+frontend:
+  path: frontend
+  stack: [vue3, typescript, vite, pinia, vue-router, element-plus, axios]
+  style_tokens: frontend/src/shared/styles/tokens.css
+  api_client: frontend/src/shared/api/client.ts
+backend:
+  language: java21
+  current_service: backend/m2-approval
+  authentication: spring-security-session
+database:
+  engine: postgresql18
+  name: campus
+  schema: public
+  migrations: database/migrations
+  history_table: flyway_schema_history
+  application_role: campus_identity
+  migration_role: campus_migrator
+  cross_module_reads: agreed-fields-and-user-scope
+  cross_module_state_writes: owner-service-api
+modules:
+  identity: { status: implemented, owner: team-b }
+  m1: { status: placeholder, owner: team-a }
+  m2_approval: { status: placeholder, owner: team-b }
+  m3: { status: placeholder, owner: team-c }
+commands:
+  setup_windows: ./scripts/setup.ps1
+  start_windows: ./scripts/start.ps1
+  test_windows: ./scripts/test.ps1
+  stop_windows: ./scripts/stop.ps1
+  auth_guard_check: ./scripts/check-auth-guard.ps1
+rules_entry: AGENTS.md
+handover: docs/handover.md

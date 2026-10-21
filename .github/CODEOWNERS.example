@@ -1,0 +1,6 @@
+# Rename to CODEOWNERS and replace with real GitHub usernames after team agreement.
+# /frontend/src/shared/ @actual-frontend-owner
+# /database/ @actual-database-owner
+# /backend/m1-reservation/ @actual-team-a
+# /backend/m2-approval/ @actual-team-b
+# /backend/m3-maintenance/ @actual-team-c

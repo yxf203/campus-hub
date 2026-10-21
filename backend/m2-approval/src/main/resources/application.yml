@@ -1,0 +1,33 @@
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+  servlet:
+    session:
+      timeout: ${SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${COOKIE_SECURE:false}
+spring:
+  application:
+    name: campus-identity
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:55432/campus}
+    username: ${DB_USER:campus_identity}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+  session:
+    jdbc:
+      initialize-schema: never
+  mvc:
+    log-request-details: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+app:
+  demo-password: ${APP_DEMO_PASSWORD:}
+  login-limit: ${LOGIN_LIMIT:5}
+  login-window-seconds: ${LOGIN_WINDOW_SECONDS:60}
+  audit-retention-days: 7
+  revision: ${APP_REVISION:local-dev}

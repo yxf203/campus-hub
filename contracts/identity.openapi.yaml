@@ -1,0 +1,166 @@
+openapi: 3.0.3
+info:
+  title: Campus identity API
+  version: 0.1.0
+  description: |
+    Same-origin development API. Obtain CSRF before POST, then refresh it after login/logout.
+    Login uses form encoding. The HttpOnly SESSION cookie is issued by the server, not JSON.
+    Unknown API paths are denied with JSON, never rewritten to the frontend HTML.
+servers:
+  - url: /api/v1
+tags:
+  - name: identity
+paths:
+  /auth/csrf:
+    get:
+      summary: Obtain a session-bound CSRF token
+      responses:
+        "200":
+          description: May create an anonymous session; token is XOR masked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, headerName]
+                properties:
+                  token: { type: string }
+                  headerName: { type: string, example: X-CSRF-TOKEN }
+  /auth/login:
+    post:
+      summary: Authenticate and rotate the session ID
+      description: |
+        Account is normalized to lowercase and trimmed. Allowed characters a-z, 0-9, dot, underscore, hyphen.
+        Client role/permission parameters are rejected. Wrong, unknown and disabled credentials use the same error.
+        Five failures in 60 seconds throttle further attempts in this single-instance development baseline.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              additionalProperties: false
+              properties:
+                username: { type: string, minLength: 1, maxLength: 64 }
+                password:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 72,
+                    description: Maximum 72 UTF-8 bytes for BCrypt,
+                  }
+      responses:
+        "200":
+          description: Authenticated; SESSION rotates and old CSRF becomes invalid.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authenticated: { type: boolean, example: true }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429":
+          description: LOGIN_THROTTLED; Retry-After specifies seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/me:
+    get:
+      summary: Restore the current identity
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Minimal user data; no password hashes, session values or audit records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, username, displayName, roles, permissions]
+                properties:
+                  id: { type: integer, format: int64 }
+                  username: { type: string }
+                  displayName: { type: string }
+                  departmentCode: { type: string, nullable: true }
+                  roles: { type: array, items: { type: string } }
+                  permissions: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /auth/logout:
+    post:
+      summary: Invalidate the server session and remove its cookie
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      responses:
+        "204":
+          {
+            description: Session invalidated; obtain a new token before another login.,
+          }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /system/health:
+    get:
+      summary: Minimal application liveness
+      responses:
+        "200":
+          description: Application is running; not a complete database readiness check.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: UP }
+  /system/version:
+    get:
+      summary: Build metadata
+      responses:
+        "200":
+          description: Local revision defaults to local-dev; CI can inject APP_REVISION.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+                  revision: { type: string }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: SESSION
+      description: HttpOnly; SameSite=Lax; Secure must be enabled for HTTPS deployment.
+  parameters:
+    Csrf:
+      name: X-CSRF-TOKEN
+      in: header
+      required: true
+      schema: { type: string }
+  schemas:
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        requestId: { type: string, format: uuid }
+  responses:
+    InvalidInput:
+      description: Invalid login fields or unsupported client parameters.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthenticated:
+      description: UNAUTHENTICATED or INVALID_CREDENTIALS; do not redirect a failed login in a loop.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Missing/invalid CSRF or insufficient authority.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

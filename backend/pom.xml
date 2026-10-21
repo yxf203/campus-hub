@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.16</version><relativePath/></parent>
+  <groupId>edu.campus</groupId><artifactId>campus-backend</artifactId><version>0.1.0</version><packaging>pom</packaging>
+  <properties><java.version>21</java.version><flyway.version>11.20.3</flyway.version><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <modules><module>m2-approval</module></modules>
+  <profiles><profile><id>migrate</id><build><plugins><plugin>
+    <groupId>org.flywaydb</groupId><artifactId>flyway-maven-plugin</artifactId><version>${flyway.version}</version>
+    <configuration>
+      <url>${env.DB_URL}</url><user>${env.DB_MIGRATION_USER}</user><password>${env.DB_MIGRATION_PASSWORD}</password>
+      <locations><location>filesystem:${project.basedir}/../database/migrations</location></locations>
+      <cleanDisabled>true</cleanDisabled><failOnMissingLocations>true</failOnMissingLocations><validateMigrationNaming>true</validateMigrationNaming>
+    </configuration>
+    <dependencies><dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId><version>${flyway.version}</version></dependency><dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><version>${postgresql.version}</version></dependency></dependencies>
+  </plugin></plugins></build></profile></profiles>
+</project>
