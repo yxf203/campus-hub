@@ -39,3 +39,18 @@ function Wait-Http {
     }
     throw "Service did not become ready: $Url. See .local/*.log"
 }
+function Wait-TcpPort {
+    param([string]$HostName, [int]$Port)
+    for ($attempt=0; $attempt -lt 90; $attempt++) {
+        $client = [System.Net.Sockets.TcpClient]::new()
+        try {
+            $connect = $client.BeginConnect($HostName, $Port, $null, $null)
+            if ($connect.AsyncWaitHandle.WaitOne(500) -and $client.Connected) {
+                $client.EndConnect($connect)
+                return
+            }
+        } catch {} finally { $client.Dispose() }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Service did not listen on ${HostName}:${Port}. See .local/m1-backend*.log"
+}

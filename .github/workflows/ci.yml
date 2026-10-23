@@ -19,10 +19,16 @@ jobs:
       # Synthetic credentials for this disposable CI service only, not deployment secrets.
       DB_URL: jdbc:postgresql://127.0.0.1:5432/campus
       TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_test
+      M1_TEST_DB_DISPOSABLE: "true"
       DB_USER: campus_identity
       DB_PASSWORD: ci-app-ephemeral-only
       DB_MIGRATION_USER: campus_migrator
       DB_MIGRATION_PASSWORD: ci-migration-ephemeral-only
+      M1_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus
+      M1_DB_USER: campus_m1
+      M1_DB_PASSWORD: ci-m1-app-ephemeral-only
+      M1_CSRF_SECRET: ci-m1-csrf-ephemeral-only-secret
+      M1_CHECKIN_HMAC_SECRET: ci-m1-checkin-ephemeral-only-secret
       APP_DEMO_PASSWORD: ci-demo-ephemeral-only
       PGPASSWORD: ci-ephemeral-only
       APP_REVISION: ${{ github.sha }}
@@ -42,12 +48,13 @@ jobs:
           psql -h 127.0.0.1 -U campus_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE campus_migrator LOGIN PASSWORD 'ci-migration-ephemeral-only';
           CREATE ROLE campus_identity LOGIN PASSWORD 'ci-app-ephemeral-only';
+          CREATE ROLE campus_m1 LOGIN PASSWORD 'ci-m1-app-ephemeral-only';
           CREATE DATABASE campus OWNER campus_migrator;
           CREATE DATABASE campus_test OWNER campus_migrator;
           REVOKE ALL ON DATABASE campus FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus TO campus_identity;
+          GRANT CONNECT ON DATABASE campus TO campus_identity, campus_m1;
           REVOKE ALL ON DATABASE campus_test FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus_test TO campus_identity;
+          GRANT CONNECT ON DATABASE campus_test TO campus_identity, campus_m1;
           SQL
       - name: Migrate and build
         working-directory: backend
@@ -67,15 +74,17 @@ jobs:
         run: |
           npm ci --no-fund --no-audit
           npm run format:check
+          npm run typecheck
           npm run build
           npm test
           npx playwright install --with-deps chromium
-      - name: Browser login tests
+      - name: Browser login and M1 reservation tests
         run: |
           java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-backend.log 2>&1 &
+          M1_BOOTSTRAP_ADMIN_USERNAME=member java -jar backend/m1-reservation/target/m1-reservation-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-m1-backend.log 2>&1 &
           npm --prefix frontend run dev > /tmp/campus-frontend.log 2>&1 &
           for i in {1..60}; do
-            if curl -fsS http://127.0.0.1:8080/api/v1/system/health && curl -fsS http://127.0.0.1:5173/; then break; fi
+            if curl -fsS http://127.0.0.1:8080/api/v1/system/health && curl -s http://127.0.0.1:8081/api/v1/m1/csrf -o /dev/null -w '%{http_code}' | grep -q 401 && curl -fsS http://127.0.0.1:5173/; then break; fi
             sleep 1
           done
           npm --prefix frontend run test:e2e

@@ -4,18 +4,26 @@ export const api = axios.create({
   timeout: 10000,
   withCredentials: true,
 });
-let csrf: { token: string; headerName: string } | null = null;
-export async function refreshCsrf() {
-  csrf = (await api.get<{ token: string; headerName: string }>("/auth/csrf"))
-    .data;
-  return csrf!;
+type CsrfToken = { token: string; headerName: string };
+let identityCsrf: CsrfToken | null = null;
+let m1Csrf: CsrfToken | null = null;
+export async function refreshCsrf(scope: "identity" | "m1" = "identity") {
+  const token = (
+    await api.get<CsrfToken>(scope === "m1" ? "/m1/csrf" : "/auth/csrf")
+  ).data;
+  if (scope === "m1") m1Csrf = token;
+  else identityCsrf = token;
+  return token;
 }
 export function clearCsrf() {
-  csrf = null;
+  identityCsrf = null;
+  m1Csrf = null;
 }
 api.interceptors.request.use(async (config) => {
   if (!["get", "head", "options"].includes(config.method ?? "get")) {
-    const token = csrf ?? (await refreshCsrf());
+    const scope = config.url?.startsWith("/m1/") ? "m1" : "identity";
+    const token =
+      (scope === "m1" ? m1Csrf : identityCsrf) ?? (await refreshCsrf(scope));
     config.headers.set(token.headerName, token.token);
   }
   return config;

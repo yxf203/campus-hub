@@ -1,0 +1,51 @@
+server:
+  address: ${M1_SERVER_ADDRESS:127.0.0.1}
+  port: ${M1_SERVER_PORT:8081}
+spring:
+  application:
+    name: campus-m1-reservation
+  mvc:
+    log-request-details: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+  mail:
+    host: ${M1_SMTP_HOST:}
+    port: ${M1_SMTP_PORT:587}
+    username: ${M1_SMTP_USERNAME:}
+    password: ${M1_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${M1_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${M1_SMTP_STARTTLS:true}
+  datasource:
+    url: ${M1_DB_URL:jdbc:postgresql://127.0.0.1:55432/campus}
+    username: ${M1_DB_USER:campus_m1}
+    password: ${M1_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${M1_DB_POOL_SIZE:5}
+m1:
+  bootstrap-admin-username: ${M1_BOOTSTRAP_ADMIN_USERNAME:}
+  identity:
+    # SESSION is forwarded to identity: remote hosts must use HTTPS; plain HTTP is loopback-only.
+    base-url: ${IDENTITY_API_URL:http://127.0.0.1:8080}
+    timeout: ${M1_IDENTITY_TIMEOUT:2s}
+  security:
+    csrf-secret: ${M1_CSRF_SECRET:}
+    csrf-ttl: ${M1_CSRF_TTL:15m}
+    public-origin: ${M1_PUBLIC_ORIGIN:http://127.0.0.1:5173}
+  checkin:
+    hmac-secret: ${M1_CHECKIN_HMAC_SECRET:}
+  internal:
+    m2-token: ${M1_M2_TOKEN:}
+    m3-token: ${M1_M3_TOKEN:}
+  scheduler:
+    enabled: ${M1_SCHEDULER_ENABLED:true}
+    fixed-delay: ${M1_SCHEDULER_DELAY_MS:60000}
+  notifications:
+    smtp:
+      enabled: ${M1_NOTIFICATION_SMTP_ENABLED:false}
+      from: ${M1_NOTIFICATION_FROM:}
+    outbox:
+      batch-size: ${M1_NOTIFICATION_BATCH_SIZE:50}
+      max-attempts: ${M1_NOTIFICATION_MAX_ATTEMPTS:5}
+      retry-delay: ${M1_NOTIFICATION_RETRY_DELAY:5m}

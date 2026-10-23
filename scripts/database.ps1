@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) {
 $env:PGPASSWORD = $env:PG_ADMIN_PASSWORD
 try {
     # Generated identifiers and secrets have fixed safe character sets; never interpolate arbitrary input.
-    foreach ($value in @($env:DB_PASSWORD,$env:DB_MIGRATION_PASSWORD,$env:PG_ADMIN_PASSWORD)) {
+    foreach ($value in @($env:DB_PASSWORD,$env:DB_MIGRATION_PASSWORD,$env:M1_DB_PASSWORD,$env:PG_ADMIN_PASSWORD)) {
         if ($value -notmatch '^[A-Fa-f0-9]{36}$') { throw 'Local DB secrets must be 36 hex characters. Preserve setup-generated values.' }
     }
     $bootstrap = @"
@@ -24,14 +24,16 @@ SELECT 'CREATE ROLE campus_migrator LOGIN PASSWORD ''$env:DB_MIGRATION_PASSWORD'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='campus_migrator') \gexec
 SELECT 'CREATE ROLE campus_identity LOGIN PASSWORD ''$env:DB_PASSWORD'''
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='campus_identity') \gexec
+SELECT 'CREATE ROLE campus_m1 LOGIN PASSWORD ''$env:M1_DB_PASSWORD'''
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='campus_m1') \gexec
 SELECT 'CREATE DATABASE campus OWNER campus_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='campus') \gexec
 SELECT 'CREATE DATABASE campus_test OWNER campus_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='campus_test') \gexec
 REVOKE ALL ON DATABASE campus FROM PUBLIC;
-GRANT CONNECT ON DATABASE campus TO campus_identity;
+GRANT CONNECT ON DATABASE campus TO campus_identity, campus_m1;
 REVOKE ALL ON DATABASE campus_test FROM PUBLIC;
-GRANT CONNECT ON DATABASE campus_test TO campus_identity;
+GRANT CONNECT ON DATABASE campus_test TO campus_identity, campus_m1;
 "@
     $bootstrapFile = Join-Path $LocalDir 'bootstrap.sql'
     [IO.File]::WriteAllText($bootstrapFile,$bootstrap)

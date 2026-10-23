@@ -1,0 +1,807 @@
+openapi: 3.0.3
+info:
+  title: Campus M1 Study-seat Reservation API
+  version: 0.1.0
+  description: |
+    A 组 M1 接口基线。浏览器通过同源网关访问；M1 每次请求把 SESSION Cookie 转发给
+    identity 的 /auth/me 校验，不读取 identity 数据库。M1 的权限由本模块服务端判定。
+    所有浏览器变更请求需 Origin 同源校验及 X-M1-CSRF；内部占用接口使用来源专属 bearer。
+servers:
+  - url: /
+tags:
+  - name: session
+  - name: availability
+  - name: bookings
+  - name: administration
+  - name: internal-occupancy
+paths:
+  /api/v1/m1/me:
+    get:
+      tags: [session]
+      summary: 当前身份及 M1 权限
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: identity 已验证，返回 M1 权限和房间范围；不返回其他用户资料。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/M1User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/csrf:
+    get:
+      tags: [session]
+      summary: 获取与当前 SESSION 绑定的短时 M1 CSRF 令牌
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: 令牌有效 15 分钟；同源请求仍须带 Origin。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, headerName, expiresAt]
+                properties:
+                  token: { type: string }
+                  headerName: { type: string, enum: [X-M1-CSRF] }
+                  expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/rooms:
+    get:
+      tags: [availability]
+      summary: 查询当前用户可进入的房间
+      description: 院系范围取自经 identity 验证的 departmentCode，不接受客户端指定身份。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/LocalDate' }
+        - { $ref: '#/components/parameters/StartsAt' }
+        - { $ref: '#/components/parameters/DurationHours' }
+      responses:
+        '200':
+          description: 可进入且在所选时间开放的房间。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RoomAvailability' } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/seats:
+    get:
+      tags: [availability]
+      summary: 搜索可预约座位
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/LocalDate' }
+        - { $ref: '#/components/parameters/StartsAt' }
+        - { $ref: '#/components/parameters/DurationHours' }
+        - name: roomCode
+          in: query
+          schema: { type: string }
+        - name: outletType
+          in: query
+          schema: { $ref: '#/components/schemas/OutletType' }
+      responses:
+        '200':
+          description: 仅返回对当前身份可见、全时段开放且无冲突的座位。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/SeatAvailability' } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/rooms/{roomCode}/daily-code:
+    get:
+      tags: [availability]
+      summary: 获取房间当日动态签到码
+      description: 需要 m1:checkin-code:read 权限及该房间范围；代码按 Asia/Shanghai 日期轮换。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/RoomCode' }
+      responses:
+        '200':
+          description: 六位服务端 HMAC 动态码。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomCode, code, localDate]
+                properties:
+                  roomCode: { type: string }
+                  code: { type: string, pattern: '^\d{6}$' }
+                  localDate: { type: string, format: date }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/bookings:
+    post:
+      tags: [bookings]
+      summary: 预约一个座位
+      description: 用户身份只从 identity 获取。区间为 [startsAt, endsAt)，必须整点，最长小时数由 M1 设置限制。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBooking' }
+      responses:
+        '201':
+          description: 预约成功。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/bookings/mine:
+    get:
+      tags: [bookings]
+      summary: 查看自己的当前预约和历史记录
+      security: [{ CampusSession: [] }]
+      parameters:
+        - name: history
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: 只返回当前身份自己的预约；不含其他用户身份信息。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/bookings/{bookingId}/cancel:
+    post:
+      tags: [bookings]
+      summary: 取消自己的预约或提前结束使用
+      description: 使用中取消时从下一个整点释放剩余区间；取消记录保留，不删除历史。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/BookingId' }
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      responses:
+        '200':
+          description: 取消后的预约。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/bookings/{bookingId}/check-in:
+    post:
+      tags: [bookings]
+      summary: 使用房间当日动态码签到
+      description: 本人只可在预约开始前 15 分钟至开始后不足 15 分钟签到；错码按预约限流。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/BookingId' }
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dailyCode]
+              properties:
+                dailyCode: { type: string, pattern: '^\d{6}$' }
+      responses:
+        '200':
+          description: 已签到。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/rooms:
+    get:
+      tags: [administration]
+      summary: 列出授权范围内的房间
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: 需要 m1:rooms:manage，并执行房间范围检查。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Room' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    post:
+      tags: [administration]
+      summary: 新建房间和开放时段
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomInput' }
+      responses:
+        '201':
+          description: 房间已创建。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/rooms/{roomCode}:
+    patch:
+      tags: [administration]
+      summary: 更新或停用房间
+      description: 有未来有效预约时不得静默停用；管理员需先逐项取消并通知。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/RoomCode' }
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomInput' }
+      responses:
+        '200':
+          description: 房间已更新。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/seats:
+    get:
+      tags: [administration]
+      summary: 列出授权范围内的座位
+      security: [{ CampusSession: [] }]
+      parameters:
+        - name: roomCode
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 座位清单。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Seat' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    post:
+      tags: [administration]
+      summary: 新建座位
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeatInput' }
+      responses:
+        '201':
+          description: 座位已创建。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Seat' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/seats/{seatCode}:
+    patch:
+      tags: [administration]
+      summary: 更新或停用座位
+      security: [{ CampusSession: [] }]
+      parameters:
+        - name: seatCode
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 64 }
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeatInput' }
+      responses:
+        '200':
+          description: 座位已更新。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Seat' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/settings:
+    get:
+      tags: [administration]
+      summary: 读取预约设置
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: 最大连续预约小时数为 1–24，缺省 4。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    patch:
+      tags: [administration]
+      summary: 更新预约设置
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maxContinuousHours]
+              properties:
+                maxContinuousHours: { type: integer, minimum: 1, maximum: 24 }
+      responses:
+        '200':
+          description: 设置已更新。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/roles:
+    get:
+      tags: [administration]
+      summary: 列出 M1 角色及固定权限目录
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: 需要 m1:roles:manage 权限。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleCatalog' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    post:
+      tags: [administration]
+      summary: 用固定权限目录创建 M1 角色
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleInput' }
+      responses:
+        '201':
+          description: 角色已创建。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Role' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/role-assignments:
+    get:
+      tags: [administration]
+      summary: 列出 M1 用户角色与房间范围
+      security: [{ CampusSession: [] }]
+      responses:
+        '200':
+          description: 需要 m1:roles:manage 权限。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/RoleAssignment' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    put:
+      tags: [administration]
+      summary: 按 identity 规范化用户名分配 M1 角色及房间范围
+      security: [{ CampusSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/M1Csrf' }
+        - { $ref: '#/components/parameters/SameOrigin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleAssignmentInput' }
+      responses:
+        '200':
+          description: 分配已保存；不修改 identity 全局角色。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleAssignment' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/admin/statistics:
+    get:
+      tags: [administration]
+      summary: 查看授权范围内的 M1 利用率统计
+      description: |
+        日期按 Asia/Shanghai 解释，from/to 含首尾且最多 366 天。统计按查询时房间/座位启用状态计算；
+        目前未保存房间/座位启停历史，因此不重建已停用资源的过去容量。分母为当前启用房间的启用座位
+        在开放时段内、扣除 M2/M3 占用后的座位小时；重叠占用只扣一次。当前 ACTIVE 占用按其预约区间扣除；
+        已 RELEASED 的来源记录保留其开始时间至 min(endsAt, releasedAt) 的历史占用。
+        预约座位小时按当前仍启用资源上的实际占用时段计算，开始前主动取消不计；爽约计至爽约状态生效。
+        利用率为预约座位小时/开放座位小时（分母为 0 时为 0）。签到率为已签到预约数/已开始且未在开始前取消的预约数。
+        取消数包含主动取消及外部占用取消；爽约数单独统计，两者按预约开始的上海本地日期归组。房间必须在当前 M1 授权范围内。
+      security: [{ CampusSession: [] }]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: roomCode
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 按日期与房间汇总。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/StatisticsRow' } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /api/v1/m1/internal/occupancy-blocks/{source}/{sourceId}:
+    put:
+      tags: [internal-occupancy]
+      summary: M2/M3 创建、更新或释放外部房间占用
+      description: |
+        仅服务调用。source 凭据按来源分别配置；只有更高 sourceVersion 覆盖状态，
+        同版本同内容幂等成功，旧版本返回 409。ACTIVE 与个人预约冲突时，
+        同事务将其改为 CANCELLED_EXTERNAL、保留来源并创建通知 outbox 记录；解除占用不恢复旧预约。
+        M2/M3 尚未实现本契约，因此契约测试不代表跨组联调。
+      security: [{ InternalSourceBearer: [] }]
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: string, enum: [M2, M3] }
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccupancyUpdate' }
+      responses:
+        '200':
+          description: 幂等重放成功或占用/释放更新成功。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccupancyReceipt' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    CampusSession:
+      type: apiKey
+      in: cookie
+      name: SESSION
+      description: HttpOnly identity 会话；M1 将其转发给 identity /auth/me 验证，不读取会话表。
+    InternalSourceBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: source-specific secret
+      description: M2 与 M3 使用不同的服务凭据；HTTPS/保管由部署层负责。
+  parameters:
+    M1Csrf:
+      name: X-M1-CSRF
+      in: header
+      required: true
+      schema: { type: string }
+      description: 15 分钟 HMAC token，绑定当前 SESSION Cookie。
+    SameOrigin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+      description: 必须与本服务公开的同源 Origin 完全匹配。
+    LocalDate:
+      name: date
+      in: query
+      required: true
+      schema: { type: string, format: date }
+      description: Asia/Shanghai 本地营业日期。
+    StartsAt:
+      name: startsAt
+      in: query
+      required: true
+      schema: { type: string, format: date-time }
+      description: 带时区的 RFC 3339 时间；转换为 UTC instant 后比较。
+    DurationHours:
+      name: durationHours
+      in: query
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 24 }
+      description: 必须整小时且不超过 M1 设置的最大连续时长。
+    RoomCode:
+      name: roomCode
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    M1User:
+      type: object
+      required: [id, username, displayName, roles, permissions, roomScopes]
+      properties:
+        id: { type: integer, format: int64, description: identity 当前用户 ID。 }
+        username: { type: string }
+        displayName: { type: string }
+        departmentCode: { type: string, nullable: true }
+        roles: { type: array, uniqueItems: true, items: { type: string } }
+        permissions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/FixedPermissionCode' } }
+        roomScopes: { type: array, uniqueItems: true, items: { type: string } }
+    OutletType:
+      type: string
+      enum: [NONE, FIXED, MOVABLE_RAIL]
+    BookingStatus:
+      type: string
+      enum: [RESERVED, CHECKED_IN, CANCELLED, CANCELLED_EXTERNAL, NO_SHOW, COMPLETED]
+    FixedPermissionCode:
+      type: string
+      enum:
+        - m1:availability:read
+        - m1:booking:create
+        - m1:booking:self:read
+        - m1:booking:self:cancel
+        - m1:booking:self:check-in
+        - m1:rooms:manage
+        - m1:seats:manage
+        - m1:statistics:read
+        - m1:roles:manage
+        - m1:checkin-code:read
+    OpeningWindow:
+      type: object
+      required: [dayOfWeek, opensAt, closesAt]
+      properties:
+        dayOfWeek: { type: integer, minimum: 1, maximum: 7, description: ISO weekday; Monday=1. }
+        opensAt: { type: string, format: time }
+        closesAt: { type: string, format: time, description: Same-day closing; must be later than opensAt. }
+    Room:
+      type: object
+      required: [roomCode, name, active, allowedDepartmentCode, openingWindows]
+      properties:
+        roomCode: { type: string }
+        name: { type: string }
+        active: { type: boolean }
+        allowedDepartmentCode: { type: string, nullable: true }
+        openingWindows: { type: array, items: { $ref: '#/components/schemas/OpeningWindow' } }
+    RoomInput:
+      allOf:
+        - { $ref: '#/components/schemas/Room' }
+        - type: object
+          required: [roomCode, name, openingWindows]
+    RoomAvailability:
+      type: object
+      required: [roomCode, name, availableSeatCount]
+      properties:
+        roomCode: { type: string }
+        name: { type: string }
+        availableSeatCount: { type: integer, minimum: 0 }
+    Seat:
+      type: object
+      required: [seatCode, roomCode, active, outletType]
+      properties:
+        seatCode: { type: string }
+        roomCode: { type: string }
+        active: { type: boolean }
+        outletType: { $ref: '#/components/schemas/OutletType' }
+    SeatInput:
+      allOf:
+        - { $ref: '#/components/schemas/Seat' }
+        - type: object
+          required: [seatCode, roomCode]
+    SeatAvailability:
+      allOf:
+        - { $ref: '#/components/schemas/Seat' }
+        - type: object
+          required: [roomName]
+          properties:
+            roomName: { type: string }
+    CreateBooking:
+      type: object
+      additionalProperties: false
+      required: [seatCode, startsAt, endsAt]
+      properties:
+        seatCode: { type: string }
+        startsAt: { type: string, format: date-time, description: 必须晚于当前时刻；不足 15 分钟仍允许预约并立即补发开始提醒。 }
+        endsAt: { type: string, format: date-time }
+    Booking:
+      type: object
+      required: [id, roomCode, seatCode, startsAt, endsAt, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        roomCode: { type: string }
+        seatCode: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        createdAt: { type: string, format: date-time }
+        checkedInAt: { type: string, format: date-time, nullable: true }
+        cancellationSource: { type: string, nullable: true }
+    Settings:
+      type: object
+      required: [maxContinuousHours]
+      properties:
+        maxContinuousHours: { type: integer, minimum: 1, maximum: 24, default: 4 }
+    Role:
+      type: object
+      required: [code, name, permissions]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        permissions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/FixedPermissionCode' } }
+    RoleCatalog:
+      type: object
+      required: [permissions, roles]
+      properties:
+        permissions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/FixedPermissionCode' } }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+    RoleInput:
+      type: object
+      additionalProperties: false
+      required: [code, name, permissions]
+      properties:
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,31}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        permissions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/FixedPermissionCode' } }
+    RoleAssignment:
+      type: object
+      required: [username, roleCodes, roomScopes]
+      properties:
+        username: { type: string }
+        roleCodes: { type: array, uniqueItems: true, items: { type: string } }
+        roomScopes: { type: array, uniqueItems: true, items: { type: string } }
+    RoleAssignmentInput:
+      type: object
+      additionalProperties: false
+      required: [username, roleCodes, roomScopes]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64 }
+        roleCodes: { type: array, uniqueItems: true, items: { type: string } }
+        roomScopes: { type: array, uniqueItems: true, items: { type: string } }
+    StatisticsRow:
+      type: object
+      required: [date, roomCode, openSeatHours, reservedSeatHours, utilization, checkInRate, cancellations, noShows]
+      properties:
+        date: { type: string, format: date }
+        roomCode: { type: string }
+        openSeatHours: { type: number, minimum: 0 }
+        reservedSeatHours: { type: number, minimum: 0 }
+        utilization: { type: number, minimum: 0, maximum: 1 }
+        checkInRate: { type: number, minimum: 0, maximum: 1 }
+        cancellations: { type: integer, minimum: 0 }
+        noShows: { type: integer, minimum: 0 }
+    OccupancyUpdate:
+      type: object
+      additionalProperties: false
+      required: [roomCode, state, startsAt, endsAt, reason, sourceVersion]
+      properties:
+        roomCode: { type: string, minLength: 1, maxLength: 64 }
+        state: { type: string, enum: [ACTIVE, RELEASED] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time, nullable: true }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        sourceVersion: { type: integer, format: int64, minimum: 1 }
+    OccupancyReceipt:
+      type: object
+      required: [source, sourceId, sourceVersion, roomCode, state, startsAt, endsAt]
+      properties:
+        source: { type: string, enum: [M2, M3] }
+        sourceId: { type: string, minLength: 1, maxLength: 128 }
+        sourceVersion: { type: integer, format: int64, minimum: 1 }
+        roomCode: { type: string }
+        state: { type: string, enum: [ACTIVE, RELEASED] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time, nullable: true }
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        requestId: { type: string, format: uuid }
+  responses:
+    InvalidInput:
+      description: 请求字段或预约规则不合法。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthenticated:
+      description: 当前 identity 会话不存在或已失效。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: identity 拒绝当前会话，CSRF/同源校验失败，或当前 M1 身份无权执行该操作。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: 目标不存在，或对当前身份不可见。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: 预约冲突、状态不允许、停用限制或外部事件版本过旧。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: 签到码尝试次数过多；Retry-After 提供等待秒数。
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    IdentityUnavailable:
+      description: identity 校验超时/不可用；M1 fail closed，不执行任何业务写入。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

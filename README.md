@@ -1,6 +1,6 @@
-# 校园资源服务平台 · 登录初始化框架
+# 校园资源服务平台 · 登录框架与 M1 首轮功能
 
-一个供项目组继续开发的统一起点。已实现真实登录、数据库会话、退出、路由与统一界面；M1/M2 审批/M3 业务保持占位，没有业务表、业务接口或可点击菜单。
+已实现统一登录框架，以及 A 组 M1 的房间/座位管理、可用性搜索与预约、本人预约/历史、取消、动态签到、后台预约状态调度、事务通知队列/SMTP 适配器、M2/M3 外部占用接收端、统计 API 和按日期/房间筛选的预约统计页面。2026-10-23，提交 `48ca3f6` 的 [GitHub Actions 检查](https://github.com/yxf203/campus-hub/actions/runs/39894458048)全部通过，包含迁移与构建、后端集成测试、前端检查和浏览器测试。当前没有已验证邮箱来源或 SMTP 配置，邮件不会被声称为已发送；M2/M3 真实联调、组员人工验收和课程要求的云端部署仍未完成。
 
 ## 环境与版本参考
 
@@ -52,11 +52,13 @@
 
 访问 **http://127.0.0.1:5173**。账号 **member**，密码是根目录 `.env` 中的 `APP_DEMO_PASSWORD`。该密码由安装脚本随机生成；不要把 .env 上传 GitHub。停用测试账号 `disabled` 不能登录。
 
+`setup.ps1` 默认不创建 M1 管理员。普通开发时不要默认把演示账号 `member` 提升为管理员。完整 `scripts/test.ps1` 会运行浏览器 E2E：测试以 `member` 登录并通过管理 API 创建合成房间和座位，这要求 `member` 具有全局 `M1_ADMIN` 角色；脚本会检查本地 `.env` 中 `M1_BOOTSTRAP_ADMIN_USERNAME=member`，浏览器夹具也会核对管理 API 权限。这只适用于个人可丢弃的开发数据库：必须在该用户首次访问 M1 前设置并启动服务；引导只生效一次，改环境变量不会转移已有管理员。不要在共享或生产数据库启用此配置；若已有数据库完成了其他账号的引导，不要为测试清库，应另行准备独立的可丢弃测试环境。
+
 修改前端自动刷新。修改 Java 后运行 stop 再 start，重新构建后生效。只有代码没变时才使用 `./scripts/start.ps1 -SkipBuild`。脚本不会自动开启浏览器。
 
-## 手动分别启动（前后端各一个终端）
+## 手动分别启动（数据库、identity、M1、前端）
 
-适合开发时直接查看日志、分别重启前后端。以下步骤使用上述 Windows 工具脚本，均在项目根目录的 PowerShell 7 终端中执行；首次使用仍需先运行 `./scripts/setup.ps1`。
+适合开发时直接查看日志、分别重启服务。以下步骤使用上述 Windows 工具脚本，均在项目根目录的 PowerShell 7 终端中执行；首次使用仍需先运行 `./scripts/setup.ps1`。
 
 ### 1. 启动数据库
 
@@ -69,7 +71,7 @@
 
 database.ps1 会在后台启动本机 PostgreSQL（55432），并检查、执行尚未应用的统一迁移。数据库启动后，这个终端可以继续用于启动后端。
 
-### 2. 在终端 A 启动后端
+### 2. 在终端 A 启动 identity 后端
 
 ```powershell
 . ./scripts/common.ps1
@@ -78,7 +80,7 @@ Import-ProjectEnv
 java -jar ./backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev
 ```
 
-保持窗口打开。后端地址为 http://127.0.0.1:8080，健康检查为 http://127.0.0.1:8080/api/v1/system/health。
+保持窗口打开。identity 地址为 http://127.0.0.1:8080，健康检查为 http://127.0.0.1:8080/api/v1/system/health。
 
 如果 jar 尚未生成，或修改了 Java 代码，先在后端终端按 Ctrl+C 停止服务，再构建并重新执行上面的 java 命令：
 
@@ -95,7 +97,18 @@ Import-ProjectEnv
 
 已有账号不需要每次重新创建。Import-ProjectEnv 必须在种子执行后调用，避免后续 Web 服务沿用种子任务的迁移账号。
 
-### 3. 在另一个终端 B 启动前端
+### 3. 在终端 B 启动 M1 后端
+
+```powershell
+. ./scripts/common.ps1
+Import-ProjectEnv
+
+java -jar ./backend/m1-reservation/target/m1-reservation-0.1.0.jar
+```
+
+M1 监听 http://127.0.0.1:8081，并使用 `.env` 中的 M1 数据库账号、CSRF 密钥和签到码 HMAC 密钥；保持终端运行。
+
+### 4. 在终端 C 启动前端
 
 ```powershell
 . ./scripts/common.ps1
@@ -103,9 +116,9 @@ Import-ProjectEnv
 npm --prefix frontend run dev
 ```
 
-保持窗口打开，访问 http://127.0.0.1:5173。前端修改会自动更新页面；登录仍需数据库和后端同时运行。
+保持窗口打开，访问 http://127.0.0.1:5173。前端修改会自动更新页面；`/api/v1/m1` 经 Vite 转发到 M1 的 8081，其余 `/api` 转发到 identity 的 8080。
 
-### 4. 停止手动启动的服务
+### 5. 停止手动启动的服务
 
 先在前、后端各自的终端按 Ctrl+C，再在项目目录执行 `./scripts/stop.ps1` 关闭数据库。手动启动的前后端不由后台 PID 文件管理，不能只运行 stop.ps1 就认为它们也已停止。
 
@@ -119,9 +132,11 @@ npm --prefix frontend run dev
 | frontend/src/app | 总路由与回跳规则 |
 | frontend/src/layouts | 统一工作区外壳 |
 | frontend/src/shared | HTTP 客户端、样式变量、通用状态页 |
-| frontend/src/features/m1、m2、m3 | 业务前端占位 |
-| backend/m2-approval | 当前只运行 identity，审批不实现 |
-| backend/m1-reservation、m3-maintenance | 后端占位，不纳入 Maven 构建 |
+| frontend/src/features/m1 | M1 搜索预约、本人预约、签到、管理与预约统计页面 |
+| frontend/src/features/m2、m3 | 业务前端占位 |
+| backend/m2-approval | identity 服务入口；M2 审批暂不实现 |
+| backend/m1-reservation | 独立 M1 预约服务，监听 8081 |
+| backend/m3-maintenance | 后端占位，不纳入 Maven 构建 |
 | database/migrations | 单库统一迁移，后续全组追加在这里 |
 | contracts/identity.openapi.yaml | 登录接口契约 |
 | AGENTS.md、各目录 AGENTS.md | 成员 Agent 的执行规则 |
@@ -133,7 +148,7 @@ Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus、Axios；Java 21�
 
 前端精确依赖见 package-lock.json。后端版本由 Maven parent 管理。当前用 npm 锁文件代替计划中的 pnpm，用 JDBC 代替 JPA，减少登录阶段的额外抽象；原因见 docs/decisions/001-development-baseline.md。
 
-浏览器通过 Vite 将 /api 转发到本机 8080。开发数据库监听 55432。每个环境只有一个数据库；campus_test 是隔离测试环境，不是按模块拆库。会话空闲 30 分钟，服务端退出后旧 Cookie 失效。
+浏览器通过 Vite 将 `/api/v1/m1` 转发到本机 8081，其余 `/api` 转发到 8080。开发数据库监听 55432。每个环境只有一个数据库；campus_test 是隔离测试环境，不是按模块拆库。会话空闲 30 分钟，服务端退出后旧 Cookie 失效。
 
 ## 单独构建和检查
 
@@ -149,6 +164,9 @@ Invoke-Checked $Npm @('--prefix','frontend','run','test')
 
 其他系统可使用现有 Java 21、Maven 3.9、Node 24、PostgreSQL 18，按 docs/development.md 配置；本轮自动安装脚本仅针对 Windows。
 
-## 上传 GitHub 前
+## GitHub 协作状态
 
-人工查看 .gitignore 与改动，确认 .env、.local、.tools、node_modules、target 均未加入。填写 docs/ownership.md，设置实际评审人和仓库保护规则。当前未执行 Git 初始化、提交或上传，也未配置远程部署；CI 文件随首次推送执行，不能把本地测试当成远程 CI 已通过。
+- A/M1 工作分支为 `m1-reservation`，目标分支为 `main`；不直接改动主分支。
+- `docs/ownership.md` 记录 A 组维护者 `@azige1` 与独立评审人 `@Green-0nion`；评审状态以 GitHub PR 页面为准。
+- 小组决定暂不启用分支保护；仍按 PR 与人工评审约定协作。尚未配置课程要求的云端部署。
+- 提交或推送前检查 `.gitignore` 与改动，确认 `.env`、`.local`、`.tools`、`node_modules`、`target` 及密钥均未加入。

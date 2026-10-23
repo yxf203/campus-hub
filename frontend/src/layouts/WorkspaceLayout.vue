@@ -2,8 +2,10 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useIdentity } from "../features/identity/store";
+import { useM1Access } from "../features/m1/store";
 import { errorMessage } from "../shared/api/client";
 const identity = useIdentity();
+const m1 = useM1Access();
 const router = useRouter();
 const busy = ref(false);
 const error = ref("");
@@ -12,6 +14,7 @@ async function logout() {
   error.value = "";
   try {
     await identity.logout();
+    m1.reset();
     await router.replace("/login");
   } catch (e) {
     error.value = errorMessage(e);
@@ -33,14 +36,8 @@ async function logout() {
       </div>
     </header>
     <main class="workspace-content">
-      <p class="eyebrow">WORKSPACE</p>
-      <h1>工作区</h1>
       <p v-if="error" role="alert" class="form-error">{{ error }}</p>
-      <section class="empty-workspace">
-        <div class="empty-symbol" aria-hidden="true">＋</div>
-        <h2>欢迎，{{ identity.user?.displayName }}</h2>
-        <p class="muted">你已进入工作区，更多功能将陆续开放。</p>
-      </section>
+      <RouterView />
     </main>
   </div>
 </template>
