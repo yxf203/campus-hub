@@ -1,15 +1,21 @@
 import axios from "axios";
 import { createRouter, createWebHistory } from "vue-router";
 import { useIdentity } from "../features/identity/store";
+import { useM1Access } from "../features/m1/store";
+import { m1Routes } from "../features/m1/routes";
 import { safeDestination } from "./redirect";
+import { hasAllPermissions } from "./authorization";
 import LoginPage from "../features/identity/LoginPage.vue";
 import WorkspaceLayout from "../layouts/WorkspaceLayout.vue";
+import WorkspaceHomePage from "../features/m1/pages/WorkspaceHomePage.vue";
 import StatusPage from "../shared/components/StatusPage.vue";
 import ConnectionPage from "../shared/components/ConnectionPage.vue";
 declare module "vue-router" {
   interface RouteMeta {
     requiresAuth?: boolean;
     permission?: string;
+    m1Permission?: string;
+    m1Permissions?: string[];
     title?: string;
   }
 }
@@ -26,6 +32,7 @@ export const router = createRouter({
         permission: "workspace:read",
         title: "工作区",
       },
+      children: [{ path: "", component: WorkspaceHomePage }, ...m1Routes],
     },
     {
       path: "/403",
@@ -69,13 +76,33 @@ router.beforeEach(async (to) => {
     !identity.user?.permissions.includes(to.meta.permission)
   )
     return "/403";
+  const requiredM1Permissions =
+    to.meta.m1Permissions ??
+    (to.meta.m1Permission ? [to.meta.m1Permission] : []);
+  if (requiredM1Permissions.length) {
+    const m1 = useM1Access();
+    try {
+      await m1.restore();
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 403)
+        return "/403";
+      return "/connection-error";
+    }
+    if (
+      !m1.user ||
+      !hasAllPermissions(m1.user.permissions, requiredM1Permissions)
+    )
+      return "/403";
+  }
   return true;
 });
 window.addEventListener("session-expired", () => {
   // During initial restore the guard itself performs the redirect.
   const identity = useIdentity();
+  const m1 = useM1Access();
   const shouldRedirect =
     identity.ready && Boolean(router.currentRoute.value.meta.requiresAuth);
   identity.expire();
+  m1.reset();
   if (shouldRedirect) void router.replace("/login");
 });

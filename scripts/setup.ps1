@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
 Set-Location $taskRoot
 New-Item -ItemType Directory -Force '.tools','.local' | Out-Null
+function New-Secret { return [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(18)) }
 if (Test-Path '.local/frontend.pid') {
     $runningPid = [int](Get-Content '.local/frontend.pid')
     if (Get-Process -Id $runningPid -ErrorAction SilentlyContinue) {
@@ -24,13 +25,20 @@ foreach ($package in $packages) {
     }
 }
 if (!(Test-Path '.env')) {
-    function New-Secret { return [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(18)) }
     $settings = @(
         'DB_URL=jdbc:postgresql://127.0.0.1:55432/campus',
         'DB_USER=campus_identity',
         "DB_PASSWORD=$(New-Secret)",
         'DB_MIGRATION_USER=campus_migrator',
         "DB_MIGRATION_PASSWORD=$(New-Secret)",
+        'M1_DB_URL=jdbc:postgresql://127.0.0.1:55432/campus',
+        'M1_DB_USER=campus_m1',
+        "M1_DB_PASSWORD=$(New-Secret)",
+        'M1_BOOTSTRAP_ADMIN_USERNAME=',
+        "M1_CSRF_SECRET=$(New-Secret)",
+        "M1_CHECKIN_HMAC_SECRET=$(New-Secret)",
+        'M1_M2_TOKEN=',
+        'M1_M3_TOKEN=',
         "PG_ADMIN_PASSWORD=$(New-Secret)",
         "APP_DEMO_PASSWORD=$(New-Secret)",
         'SERVER_ADDRESS=127.0.0.1',
@@ -38,6 +46,28 @@ if (!(Test-Path '.env')) {
         'COOKIE_SECURE=false'
     )
     [IO.File]::WriteAllLines((Join-Path $taskRoot '.env'), $settings)
+} else {
+    $m1Settings = @(
+        @{ Name='M1_DB_URL'; Value='jdbc:postgresql://127.0.0.1:55432/campus' },
+        @{ Name='M1_DB_USER'; Value='campus_m1' },
+        @{ Name='M1_DB_PASSWORD'; Value=(New-Secret) },
+        @{ Name='M1_BOOTSTRAP_ADMIN_USERNAME'; Value='' },
+        @{ Name='M1_CSRF_SECRET'; Value=(New-Secret) },
+        @{ Name='M1_CHECKIN_HMAC_SECRET'; Value=(New-Secret) },
+        @{ Name='M1_M2_TOKEN'; Value='' },
+        @{ Name='M1_M3_TOKEN'; Value='' }
+    )
+    $addedSettings = @()
+    foreach ($setting in $m1Settings) {
+        $pattern = '^{0}=' -f [Regex]::Escape($setting.Name)
+        if (!(Select-String -LiteralPath '.env' -Pattern $pattern -Quiet)) {
+            Add-Content -LiteralPath '.env' -Value ("{0}={1}" -f $setting.Name, $setting.Value)
+            $addedSettings += $setting.Name
+        }
+    }
+    if ($addedSettings.Count -gt 0) {
+        Write-Output ("Added missing M1 settings to the existing local .env: {0}. Existing values were preserved." -f ($addedSettings -join ', '))
+    }
 }
 . "$PSScriptRoot/common.ps1"
 Import-ProjectEnv
