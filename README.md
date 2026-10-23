@@ -1,6 +1,6 @@
 # 校园资源服务平台 · 登录框架与 M1 首轮功能
 
-已实现统一登录框架，以及 A 组 M1 的房间/座位管理、可用性搜索与预约、本人预约/历史、取消、动态签到、后台预约状态调度、事务通知队列/SMTP 适配器、M2/M3 外部占用接收端、统计 API 和按日期/房间筛选的预约统计页面。M1 本地浏览器主要流程已有验收。当前没有已验证邮箱来源或 SMTP 配置，邮件不会被声称为已发送；M2/M3 真实联调、GitHub CI 本轮运行、组员人工验收和课程要求的云端部署仍未完成。
+已实现统一登录框架，以及 A 组 M1 的房间/座位管理、可用性搜索与预约、本人预约/历史、取消、动态签到、后台预约状态调度、事务通知队列/SMTP 适配器、M2/M3 外部占用接收端、统计 API 和按日期/房间筛选的预约统计页面。2026-10-23，提交 `48ca3f6` 的 [GitHub Actions 检查](https://github.com/yxf203/campus-hub/actions/runs/39894458048)全部通过，包含迁移与构建、后端集成测试、前端检查和浏览器测试。当前没有已验证邮箱来源或 SMTP 配置，邮件不会被声称为已发送；M2/M3 真实联调、组员人工验收和课程要求的云端部署仍未完成。
 
 ## 环境与版本参考
 
@@ -164,6 +164,9 @@ Invoke-Checked $Npm @('--prefix','frontend','run','test')
 
 其他系统可使用现有 Java 21、Maven 3.9、Node 24、PostgreSQL 18，按 docs/development.md 配置；本轮自动安装脚本仅针对 Windows。
 
-## 推送 GitHub 前
+## GitHub 协作状态
 
-人工查看 `.gitignore` 与改动，确认 `.env`、`.local`、`.tools`、`node_modules`、`target` 均未加入。`docs/ownership.md` 已记录 A 组维护者 `@azige1` 和待完成的独立评审人 `@Green-0nion`。本分支目前只在本地；推送前须由组长配置主分支保护并完成独立评审。本次不推送、不创建 PR，也未配置远程部署；CI 文件随推送后运行，不能把本地测试当成远程 CI 已通过。
+- A/M1 工作分支为 `m1-reservation`，目标分支为 `main`；不直接改动主分支。
+- `docs/ownership.md` 记录 A 组维护者 `@azige1` 与独立评审人 `@Green-0nion`；评审状态以 GitHub PR 页面为准。
+- 小组决定暂不启用分支保护；仍按 PR 与人工评审约定协作。尚未配置课程要求的云端部署。
+- 提交或推送前检查 `.gitignore` 与改动，确认 `.env`、`.local`、`.tools`、`node_modules`、`target` 及密钥均未加入。

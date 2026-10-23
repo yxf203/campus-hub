@@ -90,13 +90,13 @@ Java 21、Node 24、Maven、PostgreSQL 在 .tools；数据、依赖缓存及日�
 
 ## 当前 A/M1 分支进度 · 2026-10-23
 
-- 本地工作分支：`codex/m1-reservation`，改动位于隔离 worktree，不包含其他成员工作区的文件；当前尚未推送或创建 PR。
+- A/M1 工作分支：`m1-reservation`，已推送到 GitHub；目标分支为 `main`。改动位于隔离 worktree，不包含其他成员工作区的文件；主分支未被直接修改。PR 与评审状态以 GitHub 页面为准。
 - 已实现 T1–T9 的本地交付：M1 独立 Spring Boot 服务；房间/座位/角色管理；搜索与防并发预约；本人列表/历史/再约；取消、动态签到；预约调度、事务 outbox 与 SMTP 适配器；M2/M3 外部占用接收端、统计 API 与统计页面；前端路由、独立服务代理、启动与 CI 接线。课程要求的人工验收仍需组员完成。
-- 统计页位于 `/app/m1/admin/statistics`，入口只对 `m1:statistics:read` 权限显示；可选填房间编码，默认查询最近 7 个上海本地日期，表格显示开放/预约座位小时、利用率、签到率、取消数与爽约数。此前 12 项浏览器回归覆盖房间/座位管理、搜索预约、历史再约、签到 UI、统计页面和权限拒绝，但早于本次权限/签到体验修复，当前代码尚未浏览器复验。签到成功的页面交互测试使用模拟 API；真实权限、窗口与状态转换由后端集成测试验证。
+- 统计页位于 `/app/m1/admin/statistics`，入口只对 `m1:statistics:read` 权限显示；可选填房间编码，默认查询最近 7 个上海本地日期，表格显示开放/预约座位小时、利用率、签到率、取消数与爽约数。GitHub Actions 于 2026-10-23 对 M1 提交运行了完整浏览器测试；签到成功的页面交互测试使用模拟 API，真实权限、窗口与状态转换由后端集成测试验证。
 - Vite 把 `/api/v1/m1` 转发到 8081，identity 仍在 8080；前端共用 HttpOnly Session，但分别使用 `X-M1-CSRF` 与原 identity CSRF 头。云端生产网关与部署尚未配置，也未连接华为云。
 - 新增环境密钥 `M1_CHECKIN_HMAC_SECRET`；本地 setup 为每台设备随机生成，CI 仅使用临时测试值。不得把 `.env` 或正式密钥提交到仓库。
-- 隔离 PostgreSQL（55433）最近一次全 Maven reactor 验证 91 项通过（M1 83、identity 8）；本次审查修复后前端格式、类型、构建通过，Vitest 21/21；Java 21 下 M1 OpenAPI 契约测试 4/4。此前 Playwright Chromium 12 项通过，但早于本次权限/签到体验修改，当前修复尚未浏览器复验。此前浏览器服务使用 18080/18081/15173，未对原先占用的 8080/5173 发送写请求。独立 M1 jar 缺少 SnakeYAML 的运行时问题已修复并实际启动验证。
-- A 组已认领 V004–V008；它们仍只在本任务隔离库应用。仓库当前远端主分支仅有 V001–V003。V005 将旧座位类型 `TRACK` 收敛为 `MOVABLE_RAIL`，所以发布时必须先一次执行全部待迁移，再启动 M1；不要只部署 V004 后运行服务。未实现且没有前后端使用的管理员预约读取路径已从 OpenAPI 与固定权限目录移除。真实邮件投递仍缺已验证邮箱来源和 SMTP 配置，M2/M3 真实调用仍待对方组确认契约并联调。GitHub CI 未实际运行，Windows 脚本、`@Green-0nion` 的人工评审和云部署未验收；主分支保护由组长后续配置，本次按用户要求仅本地提交。详见 `docs/validation.md`、`docs/testing/m1-test-plan.md` 与 `docs/requirements/m1-task-breakdown.md`。
+- 隔离 PostgreSQL（55433）最近一次全 Maven reactor 验证 91 项通过（M1 83、identity 8）；审查修复后前端格式、类型、构建通过，Vitest 21/21；Java 21 下 M1 OpenAPI 契约测试 4/4。GitHub Actions [run 39894458048](https://github.com/yxf203/campus-hub/actions/runs/39894458048) 于 2026-10-23 对提交 `48ca3f6` 的迁移/构建、后端集成、前端检查和浏览器测试全部通过。此前浏览器服务使用 18080/18081/15173，未对原先占用的 8080/5173 发送写请求。独立 M1 jar 缺少 SnakeYAML 的运行时问题已修复并实际启动验证。
+- A 组已认领 V004–V008；它们仍只在本任务隔离库应用。仓库当前远端主分支仅有 V001–V003。V005 将旧座位类型 `TRACK` 收敛为 `MOVABLE_RAIL`，所以发布时必须先一次执行全部待迁移，再启动 M1；不要只部署 V004 后运行服务。未实现且没有前后端使用的管理员预约读取路径已从 OpenAPI 与固定权限目录移除。真实邮件投递仍缺已验证邮箱来源和 SMTP 配置，M2/M3 真实调用仍待对方组确认契约并联调。Windows 脚本、`@Green-0nion` 的人工评审和云部署尚未验收；按小组决定暂不启用主分支保护。详见 `docs/validation.md`、`docs/testing/m1-test-plan.md` 与 `docs/requirements/m1-task-breakdown.md`。
 - 风险与待确认项：`docs/risks/m1-register.md`；AI 协作事实摘要：`docs/ai-worklog/m1.md`。
 
 ### T7 调度与通知进度 · 2026-10-22

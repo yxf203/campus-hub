@@ -1,6 +1,6 @@
 # M1 测试计划
 
-状态：M1 后端、页面、独立运行时和 CI 配置已实现；隔离环境最近一次全 Maven reactor 为 91 项通过（M1 83、identity 8），本次修复后 M1 OpenAPI 契约测试 4 项、前端 Vitest 21 项通过；2026-10-23 有一轮 Playwright 12 项通过，但早于本次权限与签到 403 修复，修复后的浏览器 E2E 尚未重跑。浏览器用例覆盖管理员房间/座位管理、历史再约、签到页和统计页；页面 API fixture 不替代真实后端权限及时间边界测试。真实邮件投递受邮箱来源/SMTP 阻塞，M2/M3 真实联调、GitHub CI 远程运行和课程云部署仍未完成。执行记录只填写实际观察到的命令、数量和结果。
+状态：M1 后端、页面、独立运行时和 CI 配置已实现；隔离环境最近一次全 Maven reactor 为 91 项通过（M1 83、identity 8），审查修复后 M1 OpenAPI 契约测试 4 项、前端 Vitest 21 项通过。2026-10-23，GitHub Actions [run 39894458048](https://github.com/yxf203/campus-hub/actions/runs/39894458048) 对提交 `48ca3f6` 的迁移/构建、后端集成、前端检查和浏览器登录与 M1 测试全部通过。浏览器用例覆盖管理员房间/座位管理、历史再约、签到页和统计页；页面 API fixture 不替代真实后端权限及时间边界测试。真实邮件投递受邮箱来源/SMTP 阻塞，M2/M3 真实联调和课程云部署仍未完成。执行记录只填写实际观察到的命令、数量和结果。
 
 ## 自动化测试矩阵
 
@@ -56,4 +56,5 @@
 | 2026-10-22 | `M1_TEST_DB_DISPOSABLE=true` 下全 Maven reactor `verify`（Java 21.0.13，隔离 55433/campus_test），前端 Prettier/typecheck/Vitest/build | 91 项后端测试通过（M1 83、identity 8）；Vitest 12 项通过；格式、类型和构建通过 | T10 最终复核；测试数据库有显式可丢弃确认。此前 T9 Playwright 已在本机通过，审查修正后另行复跑 7/7，见 validation 末尾。 |
 | 2026-10-22 | `flyway:migrate` 对任务临时 `campus_test` 与 `campus_m1_fresh_20261022` 应用 V008；对后者立即重复迁移 | V008 成功；再次运行报告 schema v008 up to date | 仅临时 PostgreSQL 集群；全局编号仍待 A 组/数据库维护者认领。 |
 | 2026-10-23 | 前端 Prettier、`vue-tsc --noEmit`、Vitest、Vite production build；Playwright Chromium（`E2E_BASE_URL=http://127.0.0.1:15173`，identity/M1/Vite 18080/18081/15173） | 格式/类型/构建通过；Vitest 12 项通过；Playwright 12/12 通过 | 新增统计页面筛选/权限、历史再约、管理员房间/座位增改停用及签到成功 UI 验收；浏览器数据只使用合成账号和任务隔离库。统计/历史/成功签到页面 API 使用 fixture，后端统计权限/公式及真实签到窗口由 Maven 集成测试验证；未连接 8080/5173、共享库、GitHub CI 或云环境。 |
-| 2026-10-23 | 审查修复后前端 Prettier、`vue-tsc --noEmit`、Vitest、Vite build；Java 21 `M1OpenApiContractTest`；Ruby OpenAPI 响应结构检查 | 格式、类型、构建通过；Vitest 21/21；契约测试 4/4 | 新增细粒度操作按钮/签到路由权限测试、签到码 403/服务故障处理和签到成功后隐藏提示测试。修复后的 Playwright 未重跑；全 Maven reactor 和 PowerShell 7 脚本未在本轮环境执行，详见 `docs/validation.md`。 |
+| 2026-10-23 | 审查修复后前端 Prettier、`vue-tsc --noEmit`、Vitest、Vite build；Java 21 `M1OpenApiContractTest`；Ruby OpenAPI 响应结构检查 | 格式、类型、构建通过；Vitest 21/21；契约测试 4/4 | 新增细粒度操作按钮/签到路由权限测试、签到码 403/服务故障处理和签到成功后隐藏提示测试。本机未单独重跑修复后的 Playwright；之后由下方 GitHub Actions 完整浏览器测试验证。全 Maven reactor 和 PowerShell 7 脚本未在本机执行，详见 `docs/validation.md`。 |
+| 2026-10-23 | GitHub Actions `Login framework`，提交 `48ca3f6` | 迁移与构建、后端集成测试、前端检查、浏览器登录与 M1 预约测试全部通过 | 远程 CI run [39894458048](https://github.com/yxf203/campus-hub/actions/runs/39894458048)；不代表真实 SMTP、M2/M3 跨组联调或云部署已验证。 |
