@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AxiosAdapter, AxiosResponse } from "axios";
+import { AxiosError, type AxiosAdapter, type AxiosResponse } from "axios";
 import { api, clearCsrf } from "../src/shared/api/client";
 
 describe("shared API CSRF routing", () => {
@@ -74,13 +74,19 @@ describe("shared API CSRF routing", () => {
       }
       writeAttempts += 1;
       if (writeAttempts === 1) {
-        return {
-          data: { code: "CSRF_INVALID", message: "expired" },
-          status: 403,
-          statusText: "Forbidden",
-          headers: {},
+        throw new AxiosError(
+          "Request failed with status code 403",
+          "ERR_BAD_REQUEST",
           config,
-        } as AxiosResponse;
+          null,
+          {
+            data: { code: "CSRF_INVALID", message: "expired" },
+            status: 403,
+            statusText: "Forbidden",
+            headers: {},
+            config,
+          },
+        );
       }
       return {
         data: { ok: true },
