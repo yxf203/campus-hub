@@ -28,9 +28,22 @@ api.interceptors.request.use(async (config) => {
   }
   return config;
 });
-api.interceptors.response.use(undefined, (error) => {
+api.interceptors.response.use(undefined, async (error) => {
   if (error.response?.status === 401 && error.config?.url !== "/auth/login") {
     window.dispatchEvent(new Event("session-expired"));
+  }
+  // The M1 CSRF token is bound to the session and expires after 15 minutes; a
+  // stale token surfaces as 403 CSRF_INVALID. Refresh it once and retry the write.
+  const config = error.config;
+  if (
+    config &&
+    !config.__csrfRetried &&
+    error.response?.status === 403 &&
+    error.response?.data?.code === "CSRF_INVALID"
+  ) {
+    config.__csrfRetried = true;
+    m1Csrf = null;
+    return api(config);
   }
   return Promise.reject(error);
 });
