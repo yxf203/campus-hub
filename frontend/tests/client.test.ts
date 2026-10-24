@@ -53,4 +53,54 @@ describe("shared API CSRF routing", () => {
     expect(write.get("X-CSRF-TOKEN")).toBe("identity-test-token");
     expect(write.get("X-M1-CSRF")).toBeUndefined();
   });
+
+  it("refreshes a stale M1 CSRF token and retries once on CSRF_INVALID", async () => {
+    let csrfCalls = 0;
+    let writeAttempts = 0;
+    api.defaults.adapter = (async (config) => {
+      calls.push({ url: config.url ?? "", headers: config.headers });
+      if (config.url === "/m1/csrf") {
+        csrfCalls += 1;
+        return {
+          data: {
+            token: csrfCalls === 1 ? "stale-m1-token" : "fresh-m1-token",
+            headerName: "X-M1-CSRF",
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        } as AxiosResponse;
+      }
+      writeAttempts += 1;
+      if (writeAttempts === 1) {
+        return {
+          data: { code: "CSRF_INVALID", message: "expired" },
+          status: 403,
+          statusText: "Forbidden",
+          headers: {},
+          config,
+        } as AxiosResponse;
+      }
+      return {
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      } as AxiosResponse;
+    }) as AxiosAdapter;
+
+    const response = await api.post("/m1/admin/rooms", { roomCode: "LIB-A" });
+
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.url)).toEqual([
+      "/m1/csrf",
+      "/m1/admin/rooms",
+      "/m1/csrf",
+      "/m1/admin/rooms",
+    ]);
+    const retry = calls[3].headers as { get(name: string): string | undefined };
+    expect(retry.get("X-M1-CSRF")).toBe("fresh-m1-token");
+  });
 });
