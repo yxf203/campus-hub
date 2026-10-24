@@ -47,6 +47,20 @@ class M1BootstrapAdminServiceTest {
     }
 
     @Test
+    void observedConsumptionSkipsTheStateQueryOnSubsequentRequests() {
+        BootstrapJdbcTemplate db = new BootstrapJdbcTemplate();
+        db.consumed = true;
+        M1BootstrapAdminService service = service(db, "first-admin");
+
+        service.initializeIfEligible(new CurrentIdentity(1, "first-admin", "管理员", "CS"));
+        assertEquals(1, db.markerReads);
+
+        service.initializeIfEligible(new CurrentIdentity(1, "first-admin", "管理员", "CS"));
+        assertEquals(1, db.markerReads);
+        assertEquals(0, db.roleAssignments);
+    }
+
+    @Test
     void missingM1AdminRoleDoesNotConsumeTheBootstrap() {
         BootstrapJdbcTemplate db = new BootstrapJdbcTemplate();
         db.adminRoleExists = false;
