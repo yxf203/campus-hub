@@ -747,6 +747,11 @@ class M1SecurityIntegrationTest {
         assertFalse(visibleAssignments.toString().contains(globalTarget));
 
         String token = csrfToken("scope-session");
+        error(request("GET", "/api/v1/m1/admin/roles", "scope-session", null, null), 403, "FORBIDDEN");
+        error(requestWithBody("POST", "/api/v1/m1/admin/roles", "scope-session", token,
+            "http://127.0.0.1:5173", """
+                {"code":"%s","name":"范围越权角色","permissions":["m1:statistics:read"]}
+                """.formatted("SCOPE_ROLE_" + suffix.toUpperCase())), 403, "FORBIDDEN");
         error(requestWithBody("PUT", "/api/v1/m1/admin/role-assignments", "scope-session", token,
             "http://127.0.0.1:5173", """
                 {"username":"%s","roleCodes":[],"roomScopes":[]}

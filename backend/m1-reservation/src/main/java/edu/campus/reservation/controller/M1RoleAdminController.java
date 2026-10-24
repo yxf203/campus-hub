@@ -34,13 +34,13 @@ public class M1RoleAdminController {
 
     @GetMapping("/roles")
     public RoleCatalog catalog(Authentication authentication) {
-        authorization.requirePermission(current(authentication), "m1:roles:manage");
+        authorization.requireGlobalPermission(current(authentication), "m1:roles:manage");
         return roles.catalog();
     }
 
     @PostMapping("/roles")
     public ResponseEntity<RoleView> create(Authentication authentication, @RequestBody RoleInput input) {
-        authorization.requirePermission(current(authentication), "m1:roles:manage");
+        authorization.requireGlobalPermission(current(authentication), "m1:roles:manage");
         RoleView created = roles.createRole(input);
         return ResponseEntity.created(URI.create("/api/v1/m1/admin/roles/" + created.code())).body(created);
     }
