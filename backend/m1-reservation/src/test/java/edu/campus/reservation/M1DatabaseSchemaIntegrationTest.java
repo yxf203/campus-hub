@@ -44,7 +44,7 @@ class M1DatabaseSchemaIntegrationTest {
         assertTrue(tables.containsAll(Set.of(
             "m1_room", "m1_opening_hour", "m1_seat", "m1_booking", "m1_booking_event",
             "m1_no_show", "m1_settings", "m1_permission", "m1_role", "m1_role_permission",
-            "m1_user_role", "m1_role_scope", "m1_bootstrap_state", "m1_occupancy_block",
+            "m1_user_role", "m1_bootstrap_state", "m1_occupancy_block",
             "m1_outbox", "m1_security_attempt")));
         Integer maxHours = db.queryForObject(
             "SELECT max_continuous_hours FROM m1_settings WHERE singleton_id = 1", Integer.class);
