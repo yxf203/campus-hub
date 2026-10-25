@@ -1,4 +1,4 @@
-name: Login framework
+name: Campus identity, M1 and M2
 on: [push, pull_request]
 permissions:
   contents: read
@@ -51,21 +51,26 @@ jobs:
           CREATE ROLE campus_m1 LOGIN PASSWORD 'ci-m1-app-ephemeral-only';
           CREATE DATABASE campus OWNER campus_migrator;
           CREATE DATABASE campus_test OWNER campus_migrator;
+          CREATE DATABASE campus_e2e OWNER campus_migrator;
           REVOKE ALL ON DATABASE campus FROM PUBLIC;
           GRANT CONNECT ON DATABASE campus TO campus_identity, campus_m1;
           REVOKE ALL ON DATABASE campus_test FROM PUBLIC;
           GRANT CONNECT ON DATABASE campus_test TO campus_identity, campus_m1;
+          REVOKE ALL ON DATABASE campus_e2e FROM PUBLIC;
+          GRANT CONNECT ON DATABASE campus_e2e TO campus_identity, campus_m1;
           SQL
       - name: Migrate and build
         working-directory: backend
         run: |
           mvn -B -ntp -N -Pmigrate flyway:migrate
           DB_URL="$TEST_DB_URL" mvn -B -ntp -N -Pmigrate flyway:migrate
+          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e mvn -B -ntp -N -Pmigrate flyway:migrate
           mvn -B -ntp package -DskipTests
       - name: Explicit synthetic seed
         run: |
           DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
           DB_URL="$TEST_DB_URL" DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
+          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
       - name: Backend integration tests
         working-directory: backend
         run: mvn -B -ntp verify
@@ -78,7 +83,10 @@ jobs:
           npm run build
           npm test
           npx playwright install --with-deps chromium
-      - name: Browser login and M1 reservation tests
+      - name: Browser identity, M1 and M2 acceptance
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_e2e
+          M1_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_e2e
         run: |
           java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-backend.log 2>&1 &
           M1_BOOTSTRAP_ADMIN_USERNAME=member java -jar backend/m1-reservation/target/m1-reservation-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-m1-backend.log 2>&1 &
@@ -87,7 +95,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8080/api/v1/system/health && curl -s http://127.0.0.1:8081/api/v1/m1/csrf -o /dev/null -w '%{http_code}' | grep -q 401 && curl -fsS http://127.0.0.1:5173/; then break; fi
             sleep 1
           done
-          npm --prefix frontend run test:e2e
+          node scripts/m2-local.mjs browser --confirm-database campus_e2e
       - name: Test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -95,5 +103,6 @@ jobs:
           name: test-results
           path: |
             backend/m2-approval/target/surefire-reports/
+            backend/m1-reservation/target/surefire-reports/
             frontend/playwright-report/
             frontend/test-results/

@@ -1,0 +1,756 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Campus M2 classroom application API",
+    "version": "0.2.0",
+    "description": "2026-10-25 已实现个人两页：权限发现、真实教室查询、申请提交、本人回执与请求键查证。用户授权本地实现；团队评审和共享环境部署待人工完成。沿用 identity Session/CSRF；不包含列表、审批或占用写入。",
+    "x-implementation-status": "implemented-locally-awaiting-human-review"
+  },
+  "servers": [
+    {
+      "url": "/api/v1/m2"
+    }
+  ],
+  "security": [
+    {
+      "CampusSession": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "m2-access"
+    },
+    {
+      "name": "m2-classrooms"
+    },
+    {
+      "name": "m2-applications"
+    }
+  ],
+  "paths": {
+    "/access": {
+      "get": {
+        "operationId": "getM2Access",
+        "tags": [
+          "m2-access"
+        ],
+        "summary": "获取本人 M2 权限，不自动授予权限",
+        "responses": {
+          "200": {
+            "description": "已登录用户可返回空权限；仅用于 UI，后端各端点独立授权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "permissions"
+                  ],
+                  "properties": {
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "m2:classroom:read",
+                          "m2:application:create",
+                          "m2:application:self:read"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/classrooms": {
+      "get": {
+        "operationId": "searchM2Classrooms",
+        "tags": [
+          "m2-classrooms"
+        ],
+        "summary": "查询整教室在指定时段的可申请状态（非保留承诺）",
+        "description": "需 m2:classroom:read。只返回公共或本人部门教室；政策未配置、冲突或读取失败不假报空闲。北京时间同日整点 1–4 小时，查询是快照，不保证最终审批占用成功。",
+        "parameters": [
+          {
+            "name": "startsAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "带 offset；按 Asia/Shanghai 解释营业日。"
+            }
+          },
+          {
+            "name": "endsAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "晚于开始，左闭右开；同日整点 1–4 小时。"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "expectedAttendees",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "onlyAvailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "roomCode",
+            "in": "query",
+            "required": false,
+            "description": "精确匹配教室编码；申请页重新确认资源。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "范围过滤后按 roomCode 稳定排序；空结果 total=0；checkedAt 只是观察时间。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total",
+                    "checkedAt"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Classroom"
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "checkedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT：时间、分页或字段非法。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "M2 权限不足；写请求亦可能为 CSRF 校验失败。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE：无法确认；保留原键查证/重试，不报假空闲或假成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications": {
+      "post": {
+        "operationId": "createM2Application",
+        "tags": [
+          "m2-applications"
+        ],
+        "summary": "提交本人整教室申请，不预占资源",
+        "description": "需 m2:application:create 和 m2:application:self:read；CSRF、UUID Idempotency-Key 必填，人数严格整数，禁止未知字段。按申请人事务锁串行化同人提交；同键同内容返回原记录，不同内容冲突；异键相同有效申请拒绝。申请及 SUBMITTED 事件同事务持久化。已有幂等结果先于动态时间校验返回。创建 PENDING_REVIEW / NOT_REQUESTED，不占用教室。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "每次提交意图固定 UUID，作用域为当前申请人；超时重试保持该键和原内容。"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "沿用 /api/v1/auth/csrf 获得的 identity CSRF；登录/退出后刷新。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "同用户同键同内容重放，返回同一申请的当前表示；不生成新事件。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "新建成功，PENDING_REVIEW / NOT_REQUESTED。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "/api/v1/m2/applications/{applicationId}"
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT：包含身份/状态字段、无效表单或非法请求键。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "M2 权限不足；写请求亦可能为 CSRF 校验失败。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND：房间不存在或不在用户可见范围。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ROOM_UNAVAILABLE / IDEMPOTENCY_CONFLICT / DUPLICATE_ACTIVE_APPLICATION；明确拒绝不创建新申请。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE：无法确认；保留原键查证/重试，不报假空闲或假成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/by-request/{requestKey}": {
+      "get": {
+        "operationId": "getOwnM2ApplicationByRequestKey",
+        "tags": [
+          "m2-applications"
+        ],
+        "summary": "通过本人提交请求键查询结果",
+        "description": "需 m2:application:self:read；按当前用户隔离。404 可能尚未提交完成，不代表原请求必然失败；可用同键同内容重试。",
+        "parameters": [
+          {
+            "name": "requestKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "找到本人请求对应申请。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "M2 权限不足；写请求亦可能为 CSRF 校验失败。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND：没有已提交的本人记录；不泄露其他人的键。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/applications/{applicationId}": {
+      "get": {
+        "operationId": "getOwnM2Application",
+        "tags": [
+          "m2-applications"
+        ],
+        "summary": "读取本人申请回执，供刷新恢复和后续详情复用",
+        "description": "需 m2:application:self:read 且申请归本人；审批方读取以后另定义范围检查，不因角色字符串直接放行本接口。",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本人已持久化申请，名称等展示字段为提交快照。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "M2 权限不足；写请求亦可能为 CSRF 校验失败。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND：不存在或不属于本人。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "CampusSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "SESSION",
+        "description": "复用 identity HttpOnly 会话；禁止前端常量权限或 localStorage 会话。"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApplicationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roomCode",
+          "startsAt",
+          "endsAt",
+          "activityName",
+          "purpose",
+          "expectedAttendees"
+        ],
+        "properties": {
+          "roomCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "带 offset；按 Asia/Shanghai 解释营业日。"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "晚于开始，左闭右开；同日整点 1–4 小时。"
+          },
+          "activityName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "expectedAttendees": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "remarks": {
+            "type": "string",
+            "maxLength": 1000,
+            "nullable": true
+          }
+        },
+        "description": "trim 后校验字符串；禁止申请人/状态字段。人数 <= 当前人工核定申请上限。提交不预占；申请人取服务端身份。"
+      },
+      "Application": {
+        "type": "object",
+        "required": [
+          "applicationId",
+          "applicationNo",
+          "applicant",
+          "roomCode",
+          "roomNameSnapshot",
+          "startsAt",
+          "endsAt",
+          "activityName",
+          "purpose",
+          "expectedAttendees",
+          "maxAttendeesSnapshot",
+          "status",
+          "resourceConfirmation",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationNo": {
+            "type": "string",
+            "description": "M2- 加无连字符的大写 UUID，唯一展示编号，不承担授权。"
+          },
+          "applicant": {
+            "$ref": "#/components/schemas/Applicant"
+          },
+          "roomCode": {
+            "type": "string"
+          },
+          "roomNameSnapshot": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "带 offset；按 Asia/Shanghai 解释营业日。"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "晚于开始，左闭右开；同日整点 1–4 小时。"
+          },
+          "activityName": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "expectedAttendees": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "remarks": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxAttendeesSnapshot": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_REVIEW",
+              "CONFIRMING",
+              "APPROVED",
+              "REJECTED",
+              "WITHDRAWN",
+              "EXPIRED"
+            ],
+            "description": "两页阶段仅创建 PENDING_REVIEW。其他状态为后续共用设计，不宣称端点已实现。"
+          },
+          "resourceConfirmation": {
+            "type": "string",
+            "enum": [
+              "NOT_REQUESTED",
+              "PENDING",
+              "UNKNOWN",
+              "CONFIRMED",
+              "CONFLICT",
+              "RELEASE_PENDING",
+              "RELEASED"
+            ],
+            "description": "创建为 NOT_REQUESTED；与业务状态一致，不允许 UNKNOWN 时报告已批准。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "Applicant": {
+        "type": "object",
+        "required": [
+          "id",
+          "displayNameSnapshot"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayNameSnapshot": {
+            "type": "string"
+          }
+        }
+      },
+      "Classroom": {
+        "type": "object",
+        "required": [
+          "roomCode",
+          "name",
+          "active",
+          "maxAttendees",
+          "availability",
+          "reasons"
+        ],
+        "properties": {
+          "roomCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "maxAttendees": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true,
+            "description": "M2 人工核定申请人数上限，非剩余座位/物理容量。NULL 时不可申请。"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "UNAVAILABLE"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ROOM_INACTIVE",
+                "POLICY_UNCONFIGURED",
+                "POLICY_DISABLED",
+                "CAPACITY_EXCEEDED",
+                "OUTSIDE_OPENING_HOURS",
+                "PERSONAL_BOOKING_CONFLICT",
+                "ROOM_OCCUPANCY_CONFLICT",
+                "MAINTENANCE_CONFLICT"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

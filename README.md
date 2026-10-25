@@ -1,5 +1,7 @@
 # 校园资源服务平台 · 登录框架与 M1 首轮功能
 
+> 2026-10-25 最新本地复验：M2 教室查询/整教室申请及本人回执已实现；后端112、前端单元32、浏览器26项通过（含M2浏览器14项），AI已代核查表单、键盘、手机与回执等操作。未代表真人评审、合入main或全M2完成。先看 [交付材料索引](docs/m2-delivery-index.md)、[验收记录](docs/testing/m2-acceptance.md)、[验证报告](docs/testing/m2-verification.md) 和 [团队改动通知](docs/m2-team-sync.md)。下面原M1介绍/远程CI链接是历史记录；本轮没有触发远程CI。
+
 已实现统一登录框架，以及 A 组 M1 的房间/座位管理、可用性搜索与预约、本人预约/历史、取消、动态签到、后台预约状态调度、事务通知队列/SMTP 适配器、M2/M3 外部占用接收端、统计 API 和按日期/房间筛选的预约统计页面。2026-10-23，提交 `48ca3f6` 的 [GitHub Actions 检查](https://github.com/yxf203/campus-hub/actions/runs/39894458048)全部通过，包含迁移与构建、后端集成测试、前端检查和浏览器测试。当前没有已验证邮箱来源或 SMTP 配置，邮件不会被声称为已发送；M2/M3 真实联调、组员人工验收和课程要求的云端部署仍未完成。
 
 ## 环境与版本参考
@@ -133,8 +135,9 @@ npm --prefix frontend run dev
 | frontend/src/layouts | 统一工作区外壳 |
 | frontend/src/shared | HTTP 客户端、样式变量、通用状态页 |
 | frontend/src/features/m1 | M1 搜索预约、本人预约、签到、管理与预约统计页面 |
-| frontend/src/features/m2、m3 | 业务前端占位 |
-| backend/m2-approval | identity 服务入口；M2 审批暂不实现 |
+| frontend/src/features/m2 | M2 教室查询、整教室申请及本人回执 |
+| frontend/src/features/m3 | 业务前端占位 |
+| backend/m2-approval | identity 与 M2 查询/申请服务；审批流程尚未实现 |
 | backend/m1-reservation | 独立 M1 预约服务，监听 8081 |
 | backend/m3-maintenance | 后端占位，不纳入 Maven 构建 |
 | database/migrations | 单库统一迁移，后续全组追加在这里 |
