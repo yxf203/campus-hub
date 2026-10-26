@@ -1,0 +1,32 @@
+server:
+  address: ${M3_SERVER_ADDRESS:127.0.0.1}
+  port: ${M3_SERVER_PORT:8083}
+spring:
+  flyway:
+    enabled: false
+  application:
+    name: campus-m3-maintenance
+  datasource:
+    url: ${M3_DB_URL:jdbc:postgresql://127.0.0.1:55432/campus}
+    username: ${M3_DB_USER:campus_m3}
+    password: ${M3_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+m3:
+  identity-url: ${IDENTITY_API_URL:http://127.0.0.1:8080}
+  m1-url: ${M3_M1_URL:http://127.0.0.1:8081}
+  m1-token: ${M1_M3_TOKEN:}
+  http-timeout: 3s
+  csrf-secret: ${M3_CSRF_SECRET:}
+  public-origin: ${M3_PUBLIC_ORIGIN:http://127.0.0.1:5173}
+  start-within: ${M3_START_WITHIN:8h}
+  repair-within: ${M3_REPAIR_WITHIN:24h}
+  sync:
+    enabled: ${M3_SYNC_ENABLED:true}
+    delay-ms: ${M3_SYNC_DELAY_MS:5000}
+    max-attempts: ${M3_SYNC_MAX_ATTEMPTS:5}
+app:
+  revision: ${APP_REVISION:local-dev}
