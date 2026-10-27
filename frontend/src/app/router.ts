@@ -3,6 +3,9 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useIdentity } from "../features/identity/store";
 import { useM1Access } from "../features/m1/store";
 import { m1Routes } from "../features/m1/routes";
+import { m2Routes } from "../features/m2/routes";
+import { approvalRoutes } from "../features/m2-approval/routes";
+import { useM2Access } from "../features/m2/store";
 import { safeDestination } from "./redirect";
 import { hasAllPermissions } from "./authorization";
 import LoginPage from "../features/identity/LoginPage.vue";
@@ -15,6 +18,7 @@ declare module "vue-router" {
     requiresAuth?: boolean;
     permission?: string;
     m1Permission?: string;
+    m2Permission?: string;
     m1Permissions?: string[];
     title?: string;
   }
@@ -32,7 +36,18 @@ export const router = createRouter({
         permission: "workspace:read",
         title: "工作区",
       },
-      children: [{ path: "", component: WorkspaceHomePage }, ...m1Routes],
+      children: [
+        { path: "", component: WorkspaceHomePage },
+        ...m1Routes,
+        ...m2Routes,
+        ...approvalRoutes,
+        {
+          path: "notifications",
+          component: () =>
+            import("../features/notifications/NotificationsPage.vue"),
+          meta: { title: "我的通知" },
+        },
+      ],
     },
     {
       path: "/403",
@@ -94,6 +109,17 @@ router.beforeEach(async (to) => {
     )
       return "/403";
   }
+  if (to.meta.m2Permission) {
+    const m2 = useM2Access();
+    try {
+      await m2.restore();
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 403)
+        return "/403";
+      return "/connection-error";
+    }
+    if (!m2.permissions.includes(to.meta.m2Permission)) return "/403";
+  }
   return true;
 });
 window.addEventListener("session-expired", () => {
@@ -104,5 +130,6 @@ window.addEventListener("session-expired", () => {
     identity.ready && Boolean(router.currentRoute.value.meta.requiresAuth);
   identity.expire();
   m1.reset();
+  useM2Access().reset();
   if (shouldRedirect) void router.replace("/login");
 });

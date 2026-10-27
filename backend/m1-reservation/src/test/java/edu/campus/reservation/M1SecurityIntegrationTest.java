@@ -1004,7 +1004,8 @@ class M1SecurityIntegrationTest {
             error(requestWithBody("POST", "/api/v1/m1/bookings", "admin-session", csrfToken("admin-session"),
                 "http://127.0.0.1:5173", bookingJson(partialHour.seatCode(), shanghaiTime(date, 9, 30),
                     shanghaiTime(date, 10, 30))), 400, "INVALID_INPUT");
-            error(createBooking("admin-session", partialHour.seatCode(), shanghaiTime(date, 8, 0).minusDays(1), 1),
+            // Tomorrow minus two days is always past, including runs before 08:00 Shanghai time.
+            error(createBooking("admin-session", partialHour.seatCode(), shanghaiTime(date, 8, 0).minusDays(2), 1),
                 400, "INVALID_INPUT");
         } finally {
             db.update("UPDATE m1_settings SET max_continuous_hours = ? WHERE singleton_id = 1", originalMaxHours);
@@ -1386,6 +1387,12 @@ class M1SecurityIntegrationTest {
         reservationScheduler.runOnce();
 
         String key = "BOOKING_REMINDER_PRE_START:" + fixture.bookingId();
+        // Reused disposable databases may contain earlier synthetic pending-configuration rows.
+        // Dispatch all currently eligible batches; do not delete history or enlarge the production batch size.
+        long pendingConfiguration = db.queryForObject(
+            "SELECT count(*) FROM m1_outbox WHERE delivery_state='PENDING_CONFIGURATION' AND available_at<=?",
+            Long.class, java.time.OffsetDateTime.ofInstant(attemptTime, java.time.ZoneOffset.UTC));
+        for (long batch = 0; batch <= pendingConfiguration / 50; batch++) outboxDeliveryService.dispatchReady();
         assertTrue(testMailTransport.isConfigured());
         assertEquals(1, testMailTransport.sendAttempts());
         assertEquals("PENDING", db.queryForObject("SELECT delivery_state FROM m1_outbox WHERE event_key = ?", String.class, key));
