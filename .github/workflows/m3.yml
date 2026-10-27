@@ -1,0 +1,79 @@
+name: M3 member 5 validation
+on:
+  push:
+    paths:
+      [
+        "backend/**",
+        "contracts/**",
+        "database/migrations/**",
+        "frontend/**",
+        "scripts/m3/**",
+        ".github/workflows/m3.yml",
+      ]
+  pull_request:
+    paths:
+      [
+        "backend/**",
+        "contracts/**",
+        "database/migrations/**",
+        "frontend/**",
+        "scripts/m3/**",
+        ".github/workflows/m3.yml",
+      ]
+permissions:
+  contents: read
+jobs:
+  m3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - uses: actions/setup-node@v4
+        with:
+          {
+            node-version: "24.19.0",
+            cache: npm,
+            cache-dependency-path: frontend/package-lock.json,
+          }
+      - name: Build existing services without changing their sources
+        run: mvn -B -ntp -f backend/pom.xml package -DskipTests
+      - name: M3 isolated PostgreSQL and real M1 HTTP tests
+        run: mvn -B -ntp -f backend/m3-maintenance/pom.xml -Preal-m1 verify dependency:build-classpath -Dmdep.outputFile=target/test-classpath.txt
+      - name: Frontend checks
+        timeout-minutes: 10
+        working-directory: frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npm run format:check
+          npx prettier --check vite.m3.config.ts playwright.m3.config.ts
+          npm test
+          npm run build
+          npm run build -- --config vite.m3.config.ts
+      - name: Install Chromium and Ubuntu dependencies
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: "60000"
+        run: |
+          python3 -B -m unittest discover -s scripts/m3 -p 'test_*.py' -v
+          sudo env GITHUB_ACTIONS=true python3 scripts/m3/prepare_ci_apt.py
+          cd frontend
+          npx --no-install playwright install --with-deps chromium
+      - name: Browser test with real identity, M1, M3 and disposable PostgreSQL
+        timeout-minutes: 5
+        run: node scripts/m3/browser-test.mjs
+      - name: Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-validation
+          path: |
+            backend/m3-maintenance/target/surefire-reports/
+            backend/m3-maintenance/target/failsafe-reports/
+            backend/m3-maintenance/target/m3-real-m1.log
+            backend/m3-maintenance/target/m3-browser/
+            frontend/playwright-report/m3/
+            frontend/test-results/
+            .local/m3/browser-fixture.log
+            .local/m3/browser-vite.log
