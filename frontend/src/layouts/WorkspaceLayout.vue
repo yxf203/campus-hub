@@ -5,6 +5,7 @@ import { useIdentity } from "../features/identity/store";
 import { useM1Access } from "../features/m1/store";
 import { useM2Access } from "../features/m2/store";
 import { errorMessage } from "../shared/api/client";
+import NotificationBell from "../features/notifications/NotificationBell.vue";
 const identity = useIdentity();
 const m1 = useM1Access();
 const m2 = useM2Access();
@@ -44,13 +45,8 @@ async function logout() {
         ><span>校园资源服务平台</span></RouterLink
       >
       <div class="account">
-        <RouterLink
-          v-if="m2.permissions.includes('m2:classroom:read')"
-          to="/app/m2/classrooms"
-          >整教室申请</RouterLink
-        >
-        <span>{{ identity.user?.displayName }}</span
-        ><el-button :loading="busy" @click="logout">退出登录</el-button>
+        <NotificationBell />
+        <el-button :loading="busy" @click="logout">退出登录</el-button>
       </div>
     </header>
     <main class="workspace-content">

@@ -14,7 +14,7 @@ test.describe("M2 classroom and application acceptance", () => {
     await page.getByLabel("密码", { exact: true }).fill(password);
     await page.getByRole("button", { name: /登录工作区/ }).click();
     await expect(page).toHaveURL(/\/app$/);
-    await page.getByRole("link", { name: "整教室申请", exact: true }).click();
+    await page.getByRole("link", { name: /^整教室申请/ }).click();
     await expect(
       page.getByRole("heading", { name: "教室查询", exact: true }),
     ).toBeVisible();

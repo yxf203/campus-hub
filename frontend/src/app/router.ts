@@ -4,6 +4,7 @@ import { useIdentity } from "../features/identity/store";
 import { useM1Access } from "../features/m1/store";
 import { m1Routes } from "../features/m1/routes";
 import { m2Routes } from "../features/m2/routes";
+import { approvalRoutes } from "../features/m2-approval/routes";
 import { useM2Access } from "../features/m2/store";
 import { safeDestination } from "./redirect";
 import { hasAllPermissions } from "./authorization";
@@ -39,6 +40,13 @@ export const router = createRouter({
         { path: "", component: WorkspaceHomePage },
         ...m1Routes,
         ...m2Routes,
+        ...approvalRoutes,
+        {
+          path: "notifications",
+          component: () =>
+            import("../features/notifications/NotificationsPage.vue"),
+          meta: { title: "我的通知" },
+        },
       ],
     },
     {

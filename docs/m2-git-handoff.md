@@ -1,3 +1,33 @@
+# M2 Git 交付更新 · 2026-10-27
+
+用户本轮明确授权将当前M2审批/公共通知等成果提交并推送到feat/m2-classroom-application；没有授权直接合并main。沿用既有PR #3（base=main），推送同一分支会更新该PR，不重复创建。PR由人评审，不代批准、不请求新评审人或发送组员消息。
+
+## 本轮范围与验证
+
+- M2两级审批、本人列表/详情/一级通过前撤回、超时与公开M1占用集成；公共D站内通知、铃铛/红点；V011/V012/V013及显式开发种子/测试脚本。
+- M1业务源码/表结构未修改；共享首页文件位于features/m1中，但其改动是用户此前明确授权的公共导航整理，已在本地验证。
+- 已执行本地后端142、前端单元36、浏览器32项及三项变异验证；详情见testing/m2-notifications-verification.md。它们是本功能分支验证，不是最新main集成通过，也不是本轮远程CI结果。
+- .env/.local/.tools、真实数据库数据及本地账号密码不进入Git。种子只提交生成随机凭据的方法和源码，不包含本机凭据。
+
+## 当前禁止直接合并的具体阻塞
+
+本轮git fetch发现origin/main已由11488f0更新到b938b34，合入M3的PR #4。main包含V010__create_m3_maintenance.sql，M2分支已有已应用的V010__create_m2_classroom_application.sql。两份不同迁移使用同一个全局版本号，简单合并会使Flyway失败，即使Git没有提示该文件冲突也不能忽略。
+
+必须由数据库维护者与M2/M3共同确定统一迁移顺序及已有数据库兼容方案，再在独立环境验证。不要直接改已应用脚本或对现有数据库使用repair/清库来掩盖问题。另需人工解决docs/handover.md等可能出现的文字冲突，保留双方交接。当前不自动合并main、不自行丢弃队友变更。
+
+## PR与合并操作说明
+
+1. 打开 https://github.com/yxf203/campus-hub/pull/3 ，确认base为main、head为feat/m2-classroom-application。当前已有PR，因此不需要重新点New pull request；继续向同一分支推送会自动更新Files changed。
+2. 查看Files changed和Checks，优先处理上述V010编号/数据库兼容问题及main集成冲突；然后重新运行迁移、后端和前端检查。只认PR最新head的检查结果，不能拿旧提交的绿色检查代替。
+3. 请实际同学评审M2流程、公共D/共享布局与迁移影响。相关意见处理完后，在Conversation底部选择Create a merge commit，再点Merge pull request及Confirm merge。当前存在阻塞，不应执行这一步。
+4. 确认GitHub已合并后，本机工作区干净再执行git switch main和git pull --ff-only origin main。先保留功能分支，不强推或删除别人的分支；若本机有改动，先妥善保存，不能用reset --hard丢弃。
+
+如果未来为新功能另提PR：仓库Pull requests → New pull request，base选main、compare选自己的功能分支，写明行为、验证、迁移影响与遗留项，再Create pull request；尚有阻塞时使用草稿PR。
+
+下面2026-10-25记录是上一阶段历史，不代表最新main或本轮CI状态。
+
+---
+
 # M2 Git 交付状态 · 2026-10-25
 
 ## 已真实完成
