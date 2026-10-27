@@ -36,9 +36,9 @@
 
 历史 WITHDRAWN 动作保留“提交撤回申请”文字；完整申请终态显示“已撤回”。旧版本受理且仍释放中的历史申请保持原有状态，不伪造完成。
 
-## V012 追加迁移
+## V013 追加迁移
 
-`database/migrations/V012__m2_applicant_withdrawal.sql`：只扩展我们自己的 case/record 枚举，允许 WITHDRAWN；新增可空 termination_kind（WITHDRAWN/EXPIRED）及本人状态查询索引。V010/V011 已应用，不修改其历史脚本。合入前核对全局版本号，原旧草案测试库不能直接混用。
+`database/migrations/V013__m2_applicant_withdrawal.sql`：只扩展我们自己的 case/record 枚举，允许 WITHDRAWN；新增可空 termination_kind（WITHDRAWN/EXPIRED）及本人状态查询索引。V011/V012 已应用，不修改其历史脚本。合入前核对全局版本号，原旧草案测试库不能直接混用。
 
 原申请表状态仍不回写。因此必须使用本轮列表/详情读取组合后的状态，而同学旧回执与原防重规则仍可能保持待审批。撤回后通过原表单申请完全相同的教室/时段仍可能被原防重拒绝，这需要与同学约定同步接口，当前不能绕过其规则或直接更新原表。
 

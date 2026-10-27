@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][switch]$Development,
     [Parameter(Mandatory)][ValidateSet('campus_e2e','campus_approval_test','campus_notification_test')][string]$Database,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,64}$')][string]$RoomCode)
+    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,64}$')][string]$RoomCode,
+    [ValidateRange(1024,65535)][int]$DatabasePort=55432)
 . "$PSScriptRoot/common.ps1"
 Import-ProjectEnv
 if (!$Development) { throw 'Explicit -Development required; synthetic isolated databases only' }
@@ -22,6 +23,6 @@ try {
     }
     $env:APPROVAL_DEMO_ROOM=$RoomCode
     $env:PGPASSWORD=$env:DB_MIGRATION_PASSWORD
-    Invoke-Checked "$PgBin/psql.exe" @('-X','-h','127.0.0.1','-p','55432','-U','campus_migrator','-d',$Database,'-v','ON_ERROR_STOP=1','-f',"$ProjectRoot/database/seeds/demo/approval-demo.sql")
+    Invoke-Checked "$PgBin/psql.exe" @('-X','-h','127.0.0.1','-p',"$DatabasePort",'-U','campus_migrator','-d',$Database,'-v','ON_ERROR_STOP=1','-f',"$ProjectRoot/database/seeds/demo/approval-demo.sql")
     Write-Output "Approval demo seeded (existing passwords/policy preserved). Private credentials: $file"
 } finally { Remove-Item Env:APPROVAL_DEMO_PASSWORD,Env:APPROVAL_HASH_B,Env:APPROVAL_HASH_C,Env:APPROVAL_DEMO_ROOM,Env:PGPASSWORD -ErrorAction SilentlyContinue }

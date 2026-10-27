@@ -18,7 +18,7 @@ function sql(query: string) {
       "-h",
       "127.0.0.1",
       "-p",
-      "55432",
+      process.env.NOTIFICATION_TEST_PORT ?? "55432",
       "-U",
       process.env.DB_MIGRATION_USER!,
       "-d",

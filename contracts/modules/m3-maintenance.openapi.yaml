@@ -1,0 +1,1376 @@
+"openapi": "3.0.3"
+"info":
+  "title": "Campus M3 Maintenance — member 5"
+  "version": "0.1.0"
+  "description": "Current repository contract, 2026-10-26. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. Acceptance/escalation/notifications are member 6 stubs. 200 on start means the local durable intent was accepted; only a matching M1 receipt permits IN_REPAIR/CLOSED."
+"servers":
+  - "url": "/"
+"paths":
+  "/api/v1/m3/health":
+    "get":
+      "summary": "Liveness only; does not assert database/identity readiness"
+      "security": []
+      "parameters": []
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "type": "object"
+                "properties":
+                  "status":
+                    "type": "string"
+                    "enum":
+                      - "UP"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/version":
+    "get":
+      "summary": "Authenticated service version"
+      "security":
+        - "CampusSession": []
+      "parameters": []
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "type": "object"
+                "properties":
+                  "version":
+                    "type": "string"
+                  "revision":
+                    "type": "string"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/csrf":
+    "get":
+      "summary": "Session-bound M3 request token"
+      "security":
+        - "CampusSession": []
+      "parameters": []
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Csrf"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/me":
+    "get":
+      "summary": "Identity, authoritative local scopes and implemented capabilities"
+      "security":
+        - "CampusSession": []
+      "parameters": []
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Me"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/rooms":
+    "get":
+      "summary": "Active M1 rooms visible to the current department"
+      "security":
+        - "CampusSession": []
+      "parameters": []
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "type": "array"
+                "items":
+                  "$ref": "#/components/schemas/Room"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/technicians":
+    "get":
+      "summary": "Dispatcher-scoped technician usernames"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "roomCode"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "type": "array"
+                "items":
+                  "type": "string"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders":
+    "get":
+      "summary": "Only own, dispatched-scope, or assigned-scope work orders; newest first"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "limit"
+          "in": "query"
+          "schema":
+            "type": "integer"
+            "minimum": 1
+            "maximum": 100
+            "default": 50
+        - "name": "offset"
+          "in": "query"
+          "schema":
+            "type": "integer"
+            "minimum": 0
+            "default": 0
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "type": "array"
+                "items":
+                  "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+    "post":
+      "summary": "Report; same user/key and same normalized payload replays original order"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "Idempotency-Key"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Report"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}":
+    "get":
+      "summary": "Visible detail, audit timeline and safe synchronization status"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Detail"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/assign":
+    "post":
+      "summary": "Dispatcher/manager in room scope; technician must hold room scope; preserve original SLA"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Assignment"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/start":
+    "post":
+      "summary": "Assigned scoped technician; persists ACTIVE intent, returns STARTING_REPAIR"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Change"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/repair-notes":
+    "post":
+      "summary": "Assigned scoped technician in IN_REPAIR; append immutable audit and latest summary"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RepairNote"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/submit":
+    "post":
+      "summary": "Assigned scoped technician with a saved repair record; WAITING_ACCEPTANCE"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Change"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/cancel":
+    "post":
+      "summary": "Reporter only, REPORTED or ASSIGNED"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Change"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/sync/retry":
+    "post":
+      "summary": "Scoped dispatcher/assigned technician; requeue same frozen resource version"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/acceptance":
+    "post":
+      "summary": "Member 6 function header: current authorized calls return 501 and have no side effects"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Acceptance"
+      "responses":
+        "200":
+          "description": "Success"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Permission or CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "501":
+          "description": "MEMBER6_NOT_IMPLEMENTED; acceptance is intentionally unfinished"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+"components":
+  "securitySchemes":
+    "CampusSession":
+      "type": "apiKey"
+      "in": "cookie"
+      "name": "SESSION"
+  "schemas":
+    "Error":
+      "type": "object"
+      "required":
+        - "code"
+        - "message"
+        - "requestId"
+      "properties":
+        "code":
+          "type": "string"
+        "message":
+          "type": "string"
+        "requestId":
+          "type": "string"
+          "format": "uuid"
+    "Report":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "roomCode"
+        - "title"
+        - "description"
+        - "priority"
+      "properties":
+        "roomCode":
+          "type": "string"
+          "maxLength": 64
+          "minLength": 1
+        "title":
+          "type": "string"
+          "maxLength": 120
+          "minLength": 1
+        "description":
+          "type": "string"
+          "maxLength": 3000
+          "minLength": 1
+        "priority":
+          "type": "string"
+          "enum":
+            - "NORMAL"
+            - "URGENT"
+    "Change":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "expectedVersion"
+      "properties":
+        "expectedVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+    "Assignment":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "expectedVersion"
+        - "technicianUsername"
+      "properties":
+        "expectedVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "technicianUsername":
+          "type": "string"
+          "maxLength": 64
+          "minLength": 1
+    "RepairNote":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "expectedVersion"
+        - "note"
+      "properties":
+        "expectedVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "note":
+          "type": "string"
+          "maxLength": 3000
+          "minLength": 1
+    "Acceptance":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "expectedVersion"
+        - "passed"
+      "properties":
+        "expectedVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "passed":
+          "type": "boolean"
+        "rating":
+          "type": "integer"
+          "minimum": 1
+          "maximum": 5
+          "nullable": true
+        "evaluation":
+          "type": "string"
+          "maxLength": 1000
+          "nullable": true
+    "WorkOrder":
+      "type": "object"
+      "required":
+        - "id"
+        - "reporterId"
+        - "reporterUsername"
+        - "roomCode"
+        - "title"
+        - "description"
+        - "priority"
+        - "status"
+        - "version"
+        - "resourceVersion"
+        - "createdAt"
+        - "updatedAt"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "reporterId":
+          "type": "integer"
+          "format": "int64"
+        "reporterUsername":
+          "type": "string"
+          "maxLength": 64
+        "roomCode":
+          "type": "string"
+          "maxLength": 64
+        "title":
+          "type": "string"
+          "maxLength": 120
+        "description":
+          "type": "string"
+          "maxLength": 3000
+        "priority":
+          "type": "string"
+          "enum":
+            - "NORMAL"
+            - "URGENT"
+        "status":
+          "type": "string"
+          "enum":
+            - "REPORTED"
+            - "ASSIGNED"
+            - "STARTING_REPAIR"
+            - "IN_REPAIR"
+            - "WAITING_ACCEPTANCE"
+            - "RESTORING"
+            - "CLOSED"
+            - "CANCELLED"
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "resourceVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "assignedUsername":
+          "type": "string"
+          "maxLength": 64
+          "nullable": true
+        "assignedAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "startDeadline":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "repairStartedAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "repairDeadline":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "submittedAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "acceptedAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "blockStartsAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "repairSummary":
+          "type": "string"
+          "maxLength": 3000
+          "nullable": true
+        "acceptancePassed":
+          "type": "boolean"
+        "acceptedBy":
+          "type": "integer"
+          "format": "int64"
+          "nullable": true
+        "rating":
+          "type": "integer"
+          "minimum": 1
+          "maximum": 5
+          "nullable": true
+        "evaluation":
+          "type": "string"
+          "maxLength": 1000
+          "nullable": true
+        "escalationLevel":
+          "type": "integer"
+          "minimum": 0
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+        "updatedAt":
+          "type": "string"
+          "format": "date-time"
+    "Detail":
+      "type": "object"
+      "required":
+        - "order"
+        - "events"
+        - "resourceTasks"
+      "properties":
+        "order":
+          "$ref": "#/components/schemas/WorkOrder"
+        "events":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/Event"
+        "resourceTasks":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/ResourceTask"
+    "Event":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "integer"
+          "format": "int64"
+        "eventType":
+          "type": "string"
+        "actorUsername":
+          "type": "string"
+        "detail":
+          "type": "string"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+    "ResourceTask":
+      "type": "object"
+      "properties":
+        "sourceVersion":
+          "type": "integer"
+          "format": "int64"
+        "desiredState":
+          "type": "string"
+          "enum":
+            - "ACTIVE"
+            - "RELEASED"
+        "state":
+          "type": "string"
+          "enum":
+            - "PENDING"
+            - "PROCESSING"
+            - "RETRY"
+            - "COMPLETED"
+            - "MANUAL"
+        "attempts":
+          "type": "integer"
+        "lastCode":
+          "type": "string"
+          "nullable": true
+        "availableAt":
+          "type": "string"
+          "format": "date-time"
+    "Me":
+      "type": "object"
+      "required":
+        - "identity"
+        - "scopes"
+        - "capabilities"
+      "properties":
+        "identity":
+          "type": "object"
+          "properties":
+            "id":
+              "type": "integer"
+              "format": "int64"
+            "username":
+              "type": "string"
+            "displayName":
+              "type": "string"
+            "departmentCode":
+              "type": "string"
+              "nullable": true
+        "scopes":
+          "type": "array"
+          "items":
+            "type": "object"
+            "properties":
+              "role":
+                "type": "string"
+                "enum":
+                  - "DISPATCHER"
+                  - "TECHNICIAN"
+                  - "MANAGER"
+              "roomCode":
+                "type": "string"
+                "description": "Exact room code, or * for an explicitly granted global scope."
+        "capabilities":
+          "type": "object"
+          "properties":
+            "acceptance":
+              "type": "boolean"
+              "enum":
+                - false
+            "escalation":
+              "type": "boolean"
+              "enum":
+                - false
+            "notifications":
+              "type": "boolean"
+              "enum":
+                - false
+    "Room":
+      "type": "object"
+      "properties":
+        "roomCode":
+          "type": "string"
+        "name":
+          "type": "string"
+    "Csrf":
+      "type": "object"
+      "required":
+        - "token"
+        - "headerName"
+      "properties":
+        "token":
+          "type": "string"
+        "headerName":
+          "type": "string"
+          "enum":
+            - "X-M3-CSRF"

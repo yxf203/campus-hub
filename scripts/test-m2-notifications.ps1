@@ -1,4 +1,4 @@
-param([switch]$SkipBuild,[switch]$IncludeExistingFrontend)
+param([switch]$SkipBuild,[switch]$IncludeExistingFrontend,[ValidateRange(1024,65535)][int]$DatabasePort=55432)
 # Dedicated synthetic database and ports, separate from the manual campus_e2e preview.
 . "$PSScriptRoot/common.ps1"
 Import-ProjectEnv
@@ -19,17 +19,17 @@ WHERE NOT EXISTS(SELECT FROM pg_database WHERE datname='campus_notification_test
 \gexec
 REVOKE ALL ON DATABASE campus_notification_test FROM PUBLIC;
 GRANT CONNECT ON DATABASE campus_notification_test TO campus_identity,campus_m1;
-'@ | & "$PgBin/psql.exe" -X -h 127.0.0.1 -p 55432 -U campus_admin -d postgres -v ON_ERROR_STOP=1
+'@ | & "$PgBin/psql.exe" -X -h 127.0.0.1 -p $DatabasePort -U campus_admin -d postgres -v ON_ERROR_STOP=1
 if ($LASTEXITCODE -ne 0) { throw 'Isolated database bootstrap failed' }
 Remove-Item Env:PGPASSWORD
-$env:DB_URL="jdbc:postgresql://127.0.0.1:55432/$testDatabase"
+$env:DB_URL="jdbc:postgresql://127.0.0.1:$DatabasePort/$testDatabase"
 Invoke-Maven @('-N','-Pmigrate','flyway:migrate')
 if (!$SkipBuild) { Invoke-Maven @('-pl','m2-approval','package','-DskipTests') }
 $env:DB_USER=$env:DB_MIGRATION_USER
 $env:DB_PASSWORD=$env:DB_MIGRATION_PASSWORD
 Invoke-Checked "$env:JAVA_HOME/bin/java.exe" @('-jar',"$ProjectRoot/backend/m2-approval/target/m2-approval-0.1.0.jar",'--spring.profiles.active=dev,seed','--spring.main.web-application-type=none')
 Import-ProjectEnv
-$env:DB_URL="jdbc:postgresql://127.0.0.1:55432/$testDatabase"
+$env:DB_URL="jdbc:postgresql://127.0.0.1:$DatabasePort/$testDatabase"
 $env:M1_DB_URL=$env:DB_URL
 $env:IDENTITY_API_URL=$testBackend
 $env:M1_PUBLIC_ORIGIN=$testBase
@@ -76,10 +76,10 @@ SELECT u.id,p.code,'isolated-notification-test' FROM iam_user u CROSS JOIN
 WHERE u.username='member' ON CONFLICT DO NOTHING;
 INSERT INTO m2_room_policy(room_code,enabled,max_attendees,verification_source,verified_by,verified_at)
 VALUES (:'room',true,30,'Synthetic isolated notification test','automated-test',now()) ON CONFLICT DO NOTHING;
-'@ | & "$PgBin/psql.exe" -X -h 127.0.0.1 -p 55432 -U campus_migrator -d $testDatabase -v ON_ERROR_STOP=1 -v "room=$testRoom"
+'@ | & "$PgBin/psql.exe" -X -h 127.0.0.1 -p $DatabasePort -U campus_migrator -d $testDatabase -v ON_ERROR_STOP=1 -v "room=$testRoom"
  if ($LASTEXITCODE -ne 0) { throw 'M2 isolated fixture failed' }
  Remove-Item Env:PGPASSWORD
- & "$PSScriptRoot/seed-approval-demo.ps1" -Development -Database campus_notification_test -RoomCode $testRoom
+ & "$PSScriptRoot/seed-approval-demo.ps1" -Development -Database campus_notification_test -RoomCode $testRoom -DatabasePort $DatabasePort
  Import-ProjectEnv
  $reviewers=Get-Content -Raw "$LocalDir/approval-demo-accounts.json" | ConvertFrom-Json
  $env:APPROVAL_B_PASSWORD=$reviewers.m2_reviewer_b
@@ -89,6 +89,7 @@ VALUES (:'room',true,30,'Synthetic isolated notification test','automated-test',
  $env:NOTIFICATION_E2E_SEAT=$testSeat
  $env:PSQL="$PgBin/psql.exe"
  $env:NOTIFICATION_TEST_DB=$testDatabase
+ $env:NOTIFICATION_TEST_PORT=$DatabasePort.ToString()
  if($IncludeExistingFrontend) {
   $env:M2_E2E_ROOM=$testRoom
   Invoke-Checked $Node @('frontend/node_modules/@playwright/test/cli.js','test','--config','frontend/playwright.config.ts')

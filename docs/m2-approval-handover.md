@@ -4,9 +4,9 @@
 
 # 两级审批开发与交接
 
-> 2026-10-26 后续补齐：本人申请筛选/详情、主动撤回及 V012 已新增，最新规则见 [申请生命周期](m2-application-lifecycle.md)。下文“不实现撤回”等属于 V011 阶段历史；原表不回写和真实 M1 占用策略待定的边界继续适用。
+> 2026-10-26 后续补齐：本人申请筛选/详情、主动撤回及 V013 已新增，最新规则见 [申请生命周期](m2-application-lifecycle.md)。下文“不实现撤回”等属于 V012 阶段历史；原表不回写和真实 M1 占用策略待定的边界继续适用。
 
-更新：2026-10-26。开发分支 `feat/m2-classroom-application`。本轮新增审批扩展，不改同学的 V010、原四表、提交/查询服务、原回执或 M1 源码。新代码位于后端 `edu.campus.approval.workflow`、前端 `features/m2-approval`，公共接线仅为根路由、首页入口和独立安全过滤链。
+更新：2026-10-26。开发分支 `feat/m2-classroom-application`。本轮新增审批扩展，不改同学的 V011、原四表、提交/查询服务、原回执或 M1 源码。新代码位于后端 `edu.campus.approval.workflow`、前端 `features/m2-approval`，公共接线仅为根路由、首页入口和独立安全过滤链。
 
 ## 当前可用范围
 
@@ -20,7 +20,7 @@
 
 ## 扩展表与字段
 
-全局迁移 `V011__create_m2_approval_extension.sql` 追加四表，原表不更新。与主分支旧草案同号迁移不是同一文件，不能恢复旧 stash 或向旧草案库直接运行。
+全局迁移 `V012__create_m2_approval_extension.sql` 追加四表，原表不更新。与主分支旧草案同号迁移不是同一文件，不能恢复旧 stash 或向旧草案库直接运行。
 
 | 新表 | 字段及说明 |
 | --- | --- |
@@ -57,7 +57,7 @@ case 状态：PENDING_REVIEW →（初审通过仍待审且级别2）→ CONFIRM
 
 ## 本地账号与可提交脚本
 
-迁移至V011后，在已有隔离演示库和已有合成房间上执行：
+迁移至V012后，在已有隔离演示库和已有合成房间上执行：
 
 ```powershell
 ./scripts/seed-approval-demo.ps1 -Development -Database campus_e2e -RoomCode M2-PREVIEW-ROOM
