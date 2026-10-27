@@ -30,6 +30,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureMockMvc
 class ApprovalWorkflowIntegrationTest {
     static final ObjectMapper JSON=new ObjectMapper();
+    // These fixtures share campus_test with the identity security tests in CI.
+    // Keep real password storage invariants even though requests use test principals.
+    static final String FIXTURE_PASSWORD_HASH=new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12).encode(UUID.randomUUID().toString());
     static final HttpServer M1;
     static volatile int responseCode=200;
     static volatile boolean wrongWindow=false;
@@ -77,7 +80,7 @@ class ApprovalWorkflowIntegrationTest {
     @BeforeEach void fixture() {
         admin=new JdbcTemplate(new DriverManagerDataSource(testUrl(),System.getenv("DB_MIGRATION_USER"),System.getenv("DB_MIGRATION_PASSWORD")));
         admin.update("UPDATE m2_approval_case SET next_retry_at=now()+interval '1 day' WHERE status IN ('CONFIRMING','CANCELLING')");
-        for(String name:List.of("wf_applicant","wf_b","wf_c")) admin.update("INSERT INTO iam_user(username,password_hash,display_name) VALUES (?,'unused',?) ON CONFLICT DO NOTHING",name,name);
+        for(String name:List.of("wf_applicant","wf_b","wf_c")) admin.update("INSERT INTO iam_user(username,password_hash,display_name) VALUES (?,?,?) ON CONFLICT (username) DO UPDATE SET password_hash=EXCLUDED.password_hash",name,FIXTURE_PASSWORD_HASH,name);
         applicant=user("wf_applicant");b=user("wf_b");c=user("wf_c");
         admin.update("INSERT INTO iam_user_role(user_id,role_code) VALUES (?,'MEMBER'),(?,'M2_APPROVER'),(?,'M2_APPROVER') ON CONFLICT DO NOTHING",applicant,b,c);
         room="WF-"+UUID.randomUUID();app=UUID.randomUUID();responseCode=200;wrongWindow=false;occupancyCalls.set(0);

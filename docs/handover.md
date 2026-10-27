@@ -1,5 +1,11 @@
 # 当前交接 · 2026-10-21
 
+## GitHub CI #21 测试夹具修复 · 2026-10-27
+
+提交1cc6c54的远程运行40462719909在后端测试失败：新增审批夹具把wf_applicant/wf_b/wf_c的password_hash写为unused，CI共用campus_test后触发原AuthenticationIntegrationTest对所有账号的BCrypt成本12检查。审批/通知30项本身通过，但不能因此声称整套CI通过。本地先前使用独立审批库，漏掉共库兼容问题。
+
+修复仅在ApprovalWorkflowIntegrationTest：用随机密码生成真实BCrypt成本12哈希，并更新同名测试夹具的旧占位值；未放宽安全断言、运行账号权限或修改M1。本地改用同一个隔离campus_test复验，全后端142项和前端单元36项通过。新推送的远程完整结果以GitHub最新运行及本轮回复为准；仍需检查后续前端和浏览器步骤。V010与main的重号属于独立合并阻塞，未擅自修改已应用迁移。
+
 ## GitHub分支交付准备 · 2026-10-27
 
 用户已明确授权提交/推送当前M2分支，并要求说明PR和合并步骤。当前分支feat/m2-classroom-application，已有开放PR #3，远端本分支无新增提交。本轮fetch发现main=b938b34已合入M3，V010与M2现有V010重号；本轮只提交功能分支，不能当作main集成通过，也不自动合并或修改已应用迁移。提交包排除.env/.local/.tools/数据库数据/本机账号密码。下一步见docs/m2-git-handoff.md；最终远端提交与CI结果以本轮回复及GitHub为准，下方“未提交/未推送”为此前阶段记录。
