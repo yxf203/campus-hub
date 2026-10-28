@@ -436,10 +436,7 @@ onUnmounted(() => {
             placeholder="通过时可选填；不通过时请说明需要继续处理的问题。"
           />
           <div class="buttons">
-            <el-button
-              type="primary"
-              native-type="submit"
-              :loading="busy"
+            <el-button type="primary" native-type="submit" :loading="busy"
               >验收通过</el-button
             >
             <el-button

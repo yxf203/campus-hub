@@ -348,7 +348,7 @@ class M3IntegrationTest {
         body.put("recipientId", 3); body.put("recipientUsername", "tech");
         body.put("subject", "合成审批结果"); body.put("text", "仅用于自动化验证");
         assertEquals(202, internalPost("/internal/notifications", M2_NOTIFY_TOKEN, body).statusCode());
-        String id = db.queryForObject("SELECT id FROM m3_notification WHERE event_key='M2-APPROVAL-1'", UUID.class);
+        UUID id = db.queryForObject("SELECT id FROM m3_notification WHERE event_key='M2-APPROVAL-1'", UUID.class);
         assertEquals(0, notifications.deliverPending(10));
         assertEquals("MANUAL", db.queryForObject("SELECT state FROM m3_notification WHERE id=?", String.class, id));
         assertEquals("NO_TRUSTED_EMAIL", db.queryForObject("SELECT last_code FROM m3_notification WHERE id=?", String.class, id));

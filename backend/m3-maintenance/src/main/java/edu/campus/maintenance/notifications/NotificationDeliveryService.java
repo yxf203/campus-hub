@@ -183,12 +183,20 @@ public class NotificationDeliveryService {
     @Transactional
     public void retry(UUID id, String source) {
         OffsetDateTime now = now();
-        int changed = db.update("""
-            UPDATE m3_notification SET state='PENDING',attempts=0,available_at=?,last_code='MANUAL_RETRY',
-              claim_token=NULL,lease_until=NULL
-            WHERE id=? AND (?='*' OR source=?)
-              AND (state IN ('MANUAL','RETRY') OR (state='PROCESSING' AND lease_until<=?))
-            """, now, id, source, source, now);
+        int changed;
+        if ("*".equals(source)) {
+            changed = db.update("""
+                UPDATE m3_notification SET state='PENDING',attempts=0,available_at=?,last_code='MANUAL_RETRY',
+                  claim_token=NULL,lease_until=NULL
+                WHERE id=? AND (state IN ('MANUAL','RETRY') OR (state='PROCESSING' AND lease_until<=?))
+                """, now, id, now);
+        } else {
+            changed = db.update("""
+                UPDATE m3_notification SET state='PENDING',attempts=0,available_at=?,last_code='MANUAL_RETRY',
+                  claim_token=NULL,lease_until=NULL
+                WHERE id=? AND source=? AND (state IN ('MANUAL','RETRY') OR (state='PROCESSING' AND lease_until<=?))
+                """, now, id, source, now);
+        }
         if (changed == 1) return;
         String existingSource = db.query("SELECT source FROM m3_notification WHERE id=?",
             (r, n) -> r.getString("source"), id).stream().findFirst().orElse(null);

@@ -74,9 +74,9 @@ describe("M3 actions", () => {
     expect(
       actions(reporter, { ...order, status: "WAITING_ACCEPTANCE" }).accept,
     ).toBe(true);
-    expect(
-      actions(reporter, { ...order, status: "IN_REPAIR" }).accept,
-    ).toBe(false);
+    expect(actions(reporter, { ...order, status: "IN_REPAIR" }).accept).toBe(
+      false,
+    );
     expect(
       actions(reporter, {
         ...order,

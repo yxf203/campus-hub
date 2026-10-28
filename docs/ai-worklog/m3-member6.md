@@ -22,5 +22,5 @@
 
 - 将原有“成员6必须返回501”的断言改为已实现行为；新增验收通过/驳回/规则、升级边界与幂等、同步停滞、通知鉴权/去重/可信联系人/重试/失败退避测试。
 - 前端新增 `accept` 策略与 API 测试、验收表单。
-- 本机没有 Maven 3.9/所需依赖缓存，Maven Wrapper 下载被网络阻断；`npm` 依赖也未安装，因此新增后端和前端测试**未执行**。V011 已在本机临时 PostgreSQL 12.12 上手工顺序执行通过，并验证应用角色对联系人只读、可写通知/升级；PG12 的 V007 需 `pgcrypto`，不能替代 PostgreSQL 18.3 正式测试。另用本机已有的 TypeScript/Vue 编译器对修改的 TS/Vue 脚本做了语法/类型检查，用 `javac` 做了 Java 语法解析；这些不是项目的 Maven/npm 测试。
-- 未提交、推送、创建PR、运行远程CI或连接真实SMTP；未声称人工验收通过。
+- 首次远程 M3 工作流在 testCompile 阶段失败：`M3IntegrationTest.java:351/357` 将 UUID 查询结果声明为 String。改为 UUID 后，本机使用 Maven 3.8.5/JDK22 实际执行后端 surefire 37 项、real-m1 failsafe 1 项、前端 Vitest 31 项、Prettier、主/M3构建和真实浏览器 1 项，全部通过；V011 随 V001–V011 在嵌入式 PostgreSQL 18.3 上完整迁移。另用 `javac` 做 Java 语法解析。上述不是远程 CI 通过，需提交后重新触发。
+- 未提交、推送、创建PR、运行修复后的远程CI或连接真实SMTP；未声称人工验收通过。
