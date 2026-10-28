@@ -45,6 +45,13 @@ async function logout() {
         ><span>校园资源服务平台</span></RouterLink
       >
       <div class="account">
+        <span
+          v-if="identity.user"
+          class="account-username"
+          aria-label="当前登录账号"
+          :title="identity.user.username"
+          >{{ identity.user.username }}</span
+        >
         <NotificationBell />
         <el-button :loading="busy" @click="logout">退出登录</el-button>
       </div>
@@ -60,3 +67,11 @@ async function logout() {
     </main>
   </div>
 </template>
+<style scoped>
+.account-username {
+  max-width: min(12rem, 35vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

@@ -129,8 +129,26 @@ test("member searches, books, opens check-in, and cancels their own booking", as
   await expect(
     page.getByRole("button", { name: "预约座位 E2E-01" }),
   ).toBeVisible();
+  let submissions = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      request.url().endsWith("/api/v1/m1/bookings")
+    )
+      submissions++;
+  });
   await page.getByRole("button", { name: "预约座位 E2E-01" }).click();
+  const confirmation = page.locator(".el-message-box");
+  await expect(confirmation).toContainText("E2E-01");
+  await expect(confirmation).toContainText("2 小时");
+  await expect(page.locator(".m1-success")).toHaveCount(0);
+  expect(submissions).toBe(0);
+  await confirmation.getByRole("button", { name: "返回修改" }).click();
+  expect(submissions).toBe(0);
+  await page.getByRole("button", { name: "预约座位 E2E-01" }).click();
+  await confirmation.getByRole("button", { name: "确认提交" }).click();
   await expect(page.locator(".m1-success")).toContainText("预约成功：E2E-01");
+  expect(submissions).toBe(1);
 
   expect(
     await page.evaluate(

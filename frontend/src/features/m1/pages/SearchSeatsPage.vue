@@ -3,6 +3,10 @@ import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
 import {
+  confirmReservation,
+  reservationTime,
+} from "../../../shared/confirmReservation";
+import {
   createBooking,
   listAvailableRooms,
   listAvailableSeats,
@@ -69,20 +73,34 @@ async function search(query: SeatAvailabilityQuery) {
 }
 
 async function book(seatCode: string) {
-  const query = lastQuery.value;
-  if (!query || bookingSeatCode.value) return;
+  if (!lastQuery.value || bookingSeatCode.value || loading.value) return;
+  const query = { ...lastQuery.value };
   bookingSeatCode.value = seatCode;
   error.value = "";
   success.value = "";
   let created: Booking | null = null;
   try {
     const startsAt = Date.parse(query.startsAt);
+    const endsAt = new Date(
+      startsAt + query.durationHours * 60 * 60 * 1000,
+    ).toISOString();
+    const seat = seats.value.find((item) => item.seatCode === seatCode);
+    if (!seat) return;
+    if (
+      !(await confirmReservation("确认座位预约", [
+        `教室：${seat.roomName}（${seat.roomCode}）`,
+        `座位：${seatCode}`,
+        `开始：${reservationTime(query.startsAt)}`,
+        `结束：${reservationTime(endsAt)}`,
+        `时长：${query.durationHours} 小时（北京时间）`,
+        "请核对以上信息，确认后提交座位预约。",
+      ]))
+    )
+      return;
     const booking = await createBooking({
       seatCode,
       startsAt: query.startsAt,
-      endsAt: new Date(
-        startsAt + query.durationHours * 60 * 60 * 1000,
-      ).toISOString(),
+      endsAt,
     });
     created = booking;
     success.value = `预约成功：${seatCode}，预约编号 ${booking.id}。`;
