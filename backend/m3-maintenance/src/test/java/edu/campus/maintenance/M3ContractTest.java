@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 class M3ContractTest {
-    @Test void publishedContractContainsAllCurrentOperationsAndTheUnfinishedAcceptanceBoundary() throws Exception {
+    @Test void publishedContractContainsAllCurrentOperations() throws Exception {
         Map<String, Object> doc = new Yaml().load(Files.readString(Path.of("../../contracts/modules/m3-maintenance.openapi.yaml")));
         assertEquals("3.0.3", doc.get("openapi"));
         Map<?, ?> paths = (Map<?, ?>) doc.get("paths");
@@ -15,8 +15,13 @@ class M3ContractTest {
             assertTrue(((Map<?, ?>) paths.get("/api/v1/m3" + path)).containsKey("get"), path);
         for (String action : List.of("assign", "start", "repair-notes", "submit", "cancel", "sync/retry", "acceptance"))
             assertTrue(((Map<?, ?>) paths.get("/api/v1/m3/work-orders/{id}/" + action)).containsKey("post"), action);
+        for (String path : List.of("/api/v1/m3/internal/notifications", "/api/v1/m3/internal/notifications/{id}/retry"))
+            assertTrue(((Map<?, ?>) paths.get(path)).containsKey("post"), path);
         Map<?, ?> operation = (Map<?, ?>) ((Map<?, ?>) paths.get("/api/v1/m3/work-orders/{id}/acceptance")).get("post");
-        assertTrue(((Map<?, ?>) operation.get("responses")).containsKey("501"));
+        assertTrue(((Map<?, ?>) operation.get("responses")).containsKey("200"));
+        assertFalse(((Map<?, ?>) operation.get("responses")).containsKey("501"));
+        Map<?, ?> internal = (Map<?, ?>) ((Map<?, ?>) paths.get("/api/v1/m3/internal/notifications")).get("post");
+        assertTrue(((List<?>) internal.get("security")).contains(Map.of("ServiceToken", List.of())));
     }
     @Test void consumedM1CommandStillMatchesTheExistingSourceSpecificVersionedContract() throws Exception {
         Map<String, Object> doc = new Yaml().load(Files.readString(Path.of("../../contracts/modules/m1-reservation.openapi.yaml")));

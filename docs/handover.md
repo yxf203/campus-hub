@@ -133,3 +133,14 @@ Java 21、Node 24、Maven、PostgreSQL 在 .tools；数据、依赖缓存及日�
 - 本次仅修改M3工作流，新增`scripts/m3/prepare_ci_apt.py`与测试：处理实际的APT镜像列表并使用Ubuntu官方HTTPS源，设置APT/下载/步骤/作业的等待上限，单列浏览器安装步骤。不修改业务代码、原CI、依赖或数据库迁移。
 - 新脚本测试3项、本机真实浏览器1项、工作流格式及diff检查通过。Linux APT安装和修复后的GitHub运行仍待成员上传后验证；本轮AI没有commit/push或重跑远程任务。
 - 故障证据、修复说明及上传命令见[docs/testing/m3-ci-timeout-2026-10-27.md](testing/m3-ci-timeout-2026-10-27.md)。
+
+## C/M3 成员6增量交接 · 2026-10-28
+
+本段为追加记录，保留上面的历史原文。工作目录为 `C:\Users\dell\Desktop\lab\campus-hub`，基线为当前 M3 分支 `codex/m3-member5-workorders`；本轮没有 commit、push、PR 或云端发布。用户明确要求只补成员6负责的 M3 超时升级、验收评价、通知投递，且不影响其他部分。
+
+- 验收评价：`AcceptanceService` 已实现报修人、版本和 `WAITING_ACCEPTANCE` 校验；通过必须评分、评价可选，保存验收/审计后在同一事务调用成员5 `requestRestorationAfterAcceptance`；驳回必须填写原因、不能带评分，回到 `IN_REPAIR` 并保留 M1 ACTIVE 来源，提交验收截止时间重置为驳回时间 + 24 小时。页面在待验收时向报修人显示验收表单。
+- 超时升级：`EscalationService` 默认每分钟检查 `start_deadline`、`repair_deadline` 和长时间 `STARTING_REPAIR`；记录 `m3_escalation`、审计和通知意图，同一阶段/层级/截止时间只一次。接收人优先房间 `MANAGER`、回退 `DISPATCHER`；不自动验收、不改变工单状态、不解除资源。
+- 通知投递：V011 新增 `m3_notification`、`m3_notification_contact`、`m3_escalation`；M1/M2 使用各自独立 bearer 调用 `/api/v1/m3/internal/notifications`，先持久化并按来源+事件键去重；投递 worker 在事务外调用 SMTP，记录尝试/退避/`MANUAL`，受信服务可重试。邮箱只能来自管理员维护的联系人表，浏览器和 M1/M2 都不能指定邮箱。SMTP 默认关闭，未配置时不会假报已发送。
+- 数据库与依赖：追加 V011，未修改 V010 或更早脚本；仅 M3 自己的 POM 增加 `spring-boot-starter-mail`，未改父 POM、M1/identity 源码、原路由/客户端/样式/脚本/锁文件。V011 编号需在提交前与其他分支重新核对。
+- 验证状态：首次远程 M3 工作流在 testCompile 阶段失败，原因是 `M3IntegrationTest.java:351/357` 将 UUID 查询结果声明为 String；已修正，并用 Prettier 修正两个前端文件。修复后本机实际执行：后端 surefire 37项、real-m1 failsafe 1项、前端 Vitest 31项、格式检查、主/M3生产构建和真实浏览器1项全部通过。V011 随 V001–V011 在嵌入式 PostgreSQL 18.3 上完整迁移并重复校验。上述为本机 Windows/JDK22/Maven 3.8.5 结果，尚未提交/推送后重跑远程 CI；真实 SMTP/邮箱、M2 真实通知调用、浏览器验收闭环和人工评审仍待完成。
+- 入口：`backend/m3-maintenance/README.md`、`docs/decisions/004-m3-member6-acceptance-escalation-notifications.md`、`docs/testing/m3-test-plan.md`、`docs/ai-worklog/m3-member6.md`。

@@ -14,12 +14,14 @@
 | 开始与并发  | 只允许指派维修员；先持久化任务，确认前STARTING_REPAIR；并发开始只创建一条任务；并发worker只确认一次                                                   |
 | 维修过程    | 同步处理中不能填维修记录/提交/撤销；IN_REPAIR非空记录落审计；无记录不能完工；提交后WAITING_ACCEPTANCE且保留下架                                       |
 | 取消        | 只有报修人、尚未开始阶段可撤销；撤销后不能启动M1命令；维修阶段不能以普通取消解除限制                                                                  |
-| 成员6边界   | 验收入口501，不修改状态或任务；未持久化可信通过记录时恢复函数拒绝；升级与通知函数头不会返回假成功                                                     |
+| 成员6验收   | 通过需评分、驳回需原因且不能带评分；非报修人403、陈旧版本409；通过后RESTORING且M1确认后CLOSED；驳回回IN_REPAIR并保留ACTIVE来源 |
+| 成员6升级   | 恰好到 `start_deadline`/`repair_deadline` 触发；重复执行不重复记录/通知；STARTING_REPAIR长时间停留可见；不自动验收/不改状态 |
+| 成员6通知   | 独立M1/M2 bearer；来源+事件键去重；同键不同内容409；未知邮箱字段400；无联系人MANUAL；配置联系人后可重试；SMTP失败退避 |
 | M1回执/失败 | 匹配来源/工单/版本/房间/状态/时间后才更新；错误回执不成功；未知结果重发同载荷；409直接MANUAL；503退避；次数用尽可见；过期租约恢复；人工重试同来源版本 |
 | 恢复交接    | 测试可信验收夹具代入成员6的未来事务，创建RELEASED版本；确认前RESTORING，确认后CLOSED；重复调用不重复创建释放任务                                      |
 | 真实M1      | 独立启动现有M1 jar，通过真实HTTP执行两个维修来源；取消受影响合成预约且不记违约；解除其中一个后另一个保持ACTIVE；原预约不自动复活                      |
 | 数据权限    | campus_m3不能更新M1、读取IAM密码、建表、删除审计或自授员工权限；可执行自己的工单流程                                                                  |
-| 契约        | 解析发布OpenAPI，核对全部当前操作及501边界；核对实际消费的M1来源PUT字段                                                                               |
+| 契约        | 解析发布OpenAPI，核对全部当前操作、验收响应、内部通知路径与来源PUT字段                                                                               |
 | 前端        | 报修键重试保持、内容变化换键；M3 CSRF过期只重试一次；未知网络错误不机械重复业务写入；按钮按范围/指派/状态显示                                         |
 | 真实浏览器  | 使用真实identity/M1/M3和独立PG，三类合成账号完成登录→报修→派单→维修→提交；退出后等待登录页；原工作区可返回；刷新仍有数据；390px窄屏无横向溢出         |
 
@@ -40,11 +42,30 @@
 
 复现主验证命令见[模块README](../../backend/m3-maintenance/README.md)。本轮原模块回归额外用`.local/m3/LegacyRegression.java`在自建集群创建独立campus_test、执行统一迁移并插入BCrypt合成身份，随后设置`TEST_DB_URL`、`M1_TEST_DB_DISPOSABLE=true`及受限账号运行原`mvn -f backend/pom.xml verify`。本机夹具和缓存为忽略产物，原模块源码/测试没有修改；标准全组测试入口仍按根README准备隔离库及种子后执行。
 
+## 2026-10-28 成员6增量（本地已执行）
+
+首次远程 M3 工作流 `40638513143` 在“M3 isolated PostgreSQL and real M1 HTTP tests”步骤失败：`M3IntegrationTest.java:351/357` 把 `UUID` 查询结果声明为 `String`，testCompile 直接失败；随后用 Prettier 修正了两个前端文件。修复后本机实际执行结果：
+
+| 检查 | 命令/环境 | 结果 |
+| ---- | --------- | ---- |
+| 后端 testCompile | `mvn -f backend/m3-maintenance/pom.xml test-compile` | 通过 |
+| 后端 surefire | `mvn -f backend/m3-maintenance/pom.xml test` | **37通过，0失败/错误/跳过** |
+| 后端 real-m1 verify | `mvn -f backend/m3-maintenance/pom.xml -Preal-m1 verify dependency:build-classpath ...` | **37 surefire + 1 failsafe通过** |
+| 前端格式 | `npm run format:check`、M3 配置 Prettier 检查 | 通过 |
+| 前端 Vitest | `npm test` | **31通过**（9个文件） |
+| 主前端构建 | `npm run build` | 通过 |
+| M3入口构建 | `npx vue-tsc --noEmit`、`npx vite build --config vite.m3.config.ts` | 通过 |
+| 真实浏览器 | `node scripts/m3/browser-test.mjs` | **1通过** |
+
+本机使用 Maven 3.8.5、JDK22（`--release 21`）、嵌入式 PostgreSQL 18.3；远程 CI 使用 Maven 3.9.11、JDK21 和 Ubuntu。上述结果不等于远程修复后运行已通过，仍需成员提交本轮修复后重新触发。本机 `npm` 10 对 `npm run build -- --config vite.m3.config.ts` 的 `--config` 解析与 CI 的 npm 11 不同，因此 M3 构建用等价的 `npx vite build --config vite.m3.config.ts` 验证。
+
+验收测试覆盖：通过后 RESTORING/CLOSED；驳回回 IN_REPAIR、保留 ACTIVE 来源并重置截止；非报修人/陈旧版本/评分与原因规则；`start_deadline`、`repair_deadline` 恰好到期升级且重复执行不重复；`STARTING_REPAIR` 同步停滞可见；通知 M1/M2 bearer、去重、409、未知邮箱字段、可信联系人、MANUAL 后重试、SMTP 失败退避与次数耗尽转 MANUAL。V011 已在真实嵌入式 PostgreSQL 18.3 上随 V001–V011 完整迁移并重复校验。
+
 ## 尚未验证或尚未实现
 
-- 成员6的验收/驳回策略、超时升级、通知投递函数体；本轮恢复测试使用明确标识的可信验收夹具，不算完整验收业务已实现。
-- 真实SMTP/外部邮箱、M2审批受维修影响链、云端HTTPS/生产发布与回退、Windows原脚本、远程GitHub Actions和组员人工Review。
-- 新增`.github/workflows/m3.yml`尚未上传执行，不能把本地测试写成远程CI通过。
+- 真实 SMTP/外部邮箱、M2审批受维修影响链、云端HTTPS/生产发布与回退、Windows原脚本和组员人工Review。
+- 浏览器自动化仍停在“待验收”；新增验收表单目前只有前端策略/API 单元测试、类型检查和构建覆盖，完整浏览器验收需要通过后补做。
+- 远程工作流已运行并在 testCompile 阶段失败；本轮修复只在本机验证，尚未提交/推送后重新触发远程 CI。
 
 人工演示建议：确认V010/账号范围→用上述浏览器夹具或正式开发环境演示三角色操作→展示M1来源行与M3事件→说明成员6接口位置→展示失败/重试测试报告→讨论风险表中的待定事项。人工验收后补真实执行人、commit、PR和讨论意见。
 

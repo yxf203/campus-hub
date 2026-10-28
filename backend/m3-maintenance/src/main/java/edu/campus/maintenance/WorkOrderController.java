@@ -28,7 +28,7 @@ public class WorkOrderController {
         return Map.of("headerName", "X-M3-CSRF", "token", csrf.issue((String) req.getAttribute("m3Session")));
     }
     @GetMapping("/me") public Map<String, Object> me(@AuthenticationPrincipal Actor actor) {
-        return Map.of("identity", actor, "scopes", access.scopes(actor), "capabilities", Map.of("acceptance", false, "escalation", false, "notifications", false));
+        return Map.of("identity", actor, "scopes", access.scopes(actor), "capabilities", Map.of("acceptance", true, "escalation", true, "notifications", true));
     }
     @GetMapping("/rooms") public List<Map<String, Object>> rooms(@AuthenticationPrincipal Actor actor) { return orders.rooms(actor); }
     @GetMapping("/technicians") public List<String> technicians(@RequestParam String roomCode, @AuthenticationPrincipal Actor actor) { return orders.technicians(roomCode, actor); }

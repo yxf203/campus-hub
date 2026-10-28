@@ -13,6 +13,10 @@ const detail = ref<Detail | null>(null);
 const technicians = ref<string[]>([]);
 const technician = ref("");
 const note = ref("");
+const acceptance = reactive<{ rating: number; evaluation: string }>({
+  rating: 5,
+  evaluation: "",
+});
 const error = ref("");
 const notice = ref("");
 const loading = ref(true);
@@ -34,6 +38,13 @@ const allowed = computed(() =>
     : null,
 );
 const currentTask = computed(() => detail.value?.resourceTasks.at(-1));
+const acceptanceSummary = computed(() => {
+  const order = detail.value?.order;
+  if (!order?.acceptancePassed) return "";
+  return ["通过", order.rating ? `${order.rating} 分` : "", order.evaluation]
+    .filter(Boolean)
+    .join(" · ");
+});
 const needsSync = computed(
   () =>
     detail.value &&
@@ -75,6 +86,8 @@ async function selectOrder(id: string) {
     technicians.value = [];
     technician.value = result.order.assignedUsername ?? "";
     note.value = "";
+    acceptance.rating = result.order.rating ?? 5;
+    acceptance.evaluation = "";
     if (access.value && actions(access.value, result.order).assign) {
       const names = await api.getTechnicians(result.order.roomCode);
       if (sequence === selection) technicians.value = names;
@@ -123,6 +136,36 @@ async function operate(
     orders.value = await api.getOrders(offset.value);
     await selectOrder(id);
     notice.value = "操作已保存";
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function decide(passed: boolean) {
+  if (!detail.value || busy.value) return;
+  const evaluation = acceptance.evaluation.trim();
+  if (passed && !acceptance.rating) {
+    error.value = "验收通过时请选择 1–5 分评分";
+    return;
+  }
+  if (!passed && !evaluation) {
+    error.value = "验收不通过时请填写原因，便于维修人员继续处理";
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  const id = detail.value.order.id;
+  try {
+    await api.accept(detail.value.order, {
+      passed,
+      rating: passed ? acceptance.rating : null,
+      evaluation: evaluation || null,
+    });
+    orders.value = await api.getOrders(offset.value);
+    await selectOrder(id);
+    notice.value = passed ? "验收已通过，等待解除维修限制" : "已退回维修";
   } catch (e) {
     error.value = errorMessage(e);
   } finally {
@@ -290,6 +333,14 @@ onUnmounted(() => {
           <dd>{{ time(detail.order.startDeadline) }}</dd>
           <dt>提交验收截止</dt>
           <dd>{{ time(detail.order.repairDeadline) }}</dd>
+          <template v-if="detail.order.acceptancePassed">
+            <dt>验收结果</dt>
+            <dd>{{ acceptanceSummary }}</dd>
+          </template>
+          <dt v-if="detail.order.escalationLevel > 0">升级层级</dt>
+          <dd v-if="detail.order.escalationLevel > 0">
+            {{ detail.order.escalationLevel }}
+          </dd>
         </dl>
         <p v-if="needsSync" role="status">
           {{
@@ -309,7 +360,11 @@ onUnmounted(() => {
           资源服务暂时不可用，系统将自动重试。
         </p>
         <p v-if="detail.order.status === 'WAITING_ACCEPTANCE'" role="status">
-          维修记录已提交。验收评价功能暂未开放，工单继续保留维修限制。
+          {{
+            allowed.accept
+              ? "维修记录已提交，请确认处理结果并完成验收评价。"
+              : "维修记录已提交，等待报修人验收。"
+          }}
         </p>
         <form
           v-if="allowed.assign"
@@ -356,6 +411,42 @@ onUnmounted(() => {
           <el-button native-type="submit" :loading="busy"
             >保存维修记录</el-button
           >
+        </form>
+        <form v-if="allowed.accept" @submit.prevent="decide(true)">
+          <h3>验收评价</h3>
+          <label for="m3-rating">验收评分</label>
+          <select
+            id="m3-rating"
+            v-model.number="acceptance.rating"
+            :disabled="busy"
+          >
+            <option :value="5">5 分 · 非常满意</option>
+            <option :value="4">4 分 · 满意</option>
+            <option :value="3">3 分 · 一般</option>
+            <option :value="2">2 分 · 不满意</option>
+            <option :value="1">1 分 · 很不满意</option>
+          </select>
+          <label for="m3-evaluation">验收评价</label>
+          <textarea
+            id="m3-evaluation"
+            v-model="acceptance.evaluation"
+            maxlength="1000"
+            rows="3"
+            :disabled="busy"
+            placeholder="通过时可选填；不通过时请说明需要继续处理的问题。"
+          />
+          <div class="buttons">
+            <el-button type="primary" native-type="submit" :loading="busy"
+              >验收通过</el-button
+            >
+            <el-button
+              type="danger"
+              native-type="button"
+              :disabled="busy"
+              @click="decide(false)"
+              >验收不通过</el-button
+            >
+          </div>
         </form>
         <div class="buttons">
           <el-button

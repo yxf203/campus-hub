@@ -2,7 +2,7 @@
 "info":
   "title": "Campus M3 Maintenance — member 5"
   "version": "0.1.0"
-  "description": "Current repository contract, 2026-10-26. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. Acceptance/escalation/notifications are member 6 stubs. 200 on start means the local durable intent was accepted; only a matching M1 receipt permits IN_REPAIR/CLOSED."
+  "description": "Current repository contract, 2026-10-28. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. Reporter acceptance/evaluation is implemented; a rejection keeps the room blocked. Escalation records SLA breaches without auto-accepting. Notification intents from M1/M2 use independent service bearers and trusted M3 contacts; 202 means persisted, not delivered."
 "servers":
   - "url": "/"
 "paths":
@@ -943,7 +943,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/acceptance":
     "post":
-      "summary": "Member 6 function header: current authorized calls return 501 and have no side effects"
+      "summary": "Reporter acceptance/evaluation; a pass requests restoration, a rejection returns to IN_REPAIR"
       "security":
         - "CampusSession": []
       "parameters":
@@ -973,13 +973,13 @@
               "$ref": "#/components/schemas/Acceptance"
       "responses":
         "200":
-          "description": "Success"
+          "description": "Acceptance saved. Pass returns RESTORING; rejection returns IN_REPAIR and keeps the M1 ACTIVE source."
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/WorkOrder"
         "400":
-          "description": "Invalid input"
+          "description": "Missing rating on pass, missing reason on rejection, or invalid input"
           "content":
             "application/json":
               "schema":
@@ -991,7 +991,7 @@
               "schema":
                 "$ref": "#/components/schemas/Error"
         "403":
-          "description": "Permission or CSRF denied"
+          "description": "Not the reporter, or permission/CSRF denied"
           "content":
             "application/json":
               "schema":
@@ -1008,14 +1008,100 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
-        "501":
-          "description": "MEMBER6_NOT_IMPLEMENTED; acceptance is intentionally unfinished"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/internal/notifications":
+    "post":
+      "summary": "M1/M2 persists a notification intent; 202 is not proof of delivery"
+      "security":
+        - "ServiceToken": []
+      "parameters":
+        - "name": "Authorization"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Bearer token; the configured M1/M2 token determines the source. No browser session is accepted."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/NotificationIntent"
+      "responses":
+        "202":
+          "description": "Persisted or replayed idempotently. Delivery is attempted asynchronously."
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/NotificationAccepted"
+        "400":
+          "description": "Invalid event key, recipient username, subject or text"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Missing, wrong or not configured service credential"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Same source/event key with different content"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
         "503":
-          "description": "Identity or storage unavailable"
+          "description": "Storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/internal/notifications/{id}/retry":
+    "post":
+      "summary": "Trusted service requeues a MANUAL/RETRY notification of its own source; never claims delivery"
+      "security":
+        - "ServiceToken": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "Authorization"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "M1/M2 may retry only their own source; an optional operations bearer may retry any source."
+      "responses":
+        "200":
+          "description": "Requeued as PENDING"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/NotificationAccepted"
+        "403":
+          "description": "Missing, wrong or not configured service credential"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Notification task not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "Task is already queued/processing or sent"
           "content":
             "application/json":
               "schema":
@@ -1026,6 +1112,10 @@
       "type": "apiKey"
       "in": "cookie"
       "name": "SESSION"
+    "ServiceToken":
+      "type": "http"
+      "scheme": "bearer"
+      "description": "Independent M1/M2 notification-intent credentials. Browser sessions are not accepted."
   "schemas":
     "Error":
       "type": "object"
@@ -1125,10 +1215,60 @@
           "minimum": 1
           "maximum": 5
           "nullable": true
+          "description": "Required on pass; must be absent/null on rejection."
         "evaluation":
           "type": "string"
           "maxLength": 1000
           "nullable": true
+          "description": "Optional on pass; required as the rejection reason on failure."
+    "NotificationIntent":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "eventKey"
+        - "type"
+        - "recipientId"
+        - "recipientUsername"
+        - "subject"
+        - "text"
+      "properties":
+        "eventKey":
+          "type": "string"
+          "maxLength": 160
+          "pattern": "^[A-Za-z0-9._:-]{1,160}$"
+        "type":
+          "type": "string"
+          "maxLength": 64
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+        "recipientId":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "recipientUsername":
+          "type": "string"
+          "maxLength": 64
+          "description": "Canonical identity username. M3 resolves the verified address from its own contact table; email is not accepted in this body."
+        "subject":
+          "type": "string"
+          "maxLength": 200
+        "text":
+          "type": "string"
+          "maxLength": 4000
+    "NotificationAccepted":
+      "type": "object"
+      "required":
+        - "id"
+        - "state"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "state":
+          "type": "string"
+          "enum":
+            - "PERSISTED"
+            - "PENDING"
+          "description": "PERSISTED/PENDING does not mean the email was sent."
     "WorkOrder":
       "type": "object"
       "required":
@@ -1346,15 +1486,15 @@
             "acceptance":
               "type": "boolean"
               "enum":
-                - false
+                - true
             "escalation":
               "type": "boolean"
               "enum":
-                - false
+                - true
             "notifications":
               "type": "boolean"
               "enum":
-                - false
+                - true
     "Room":
       "type": "object"
       "properties":

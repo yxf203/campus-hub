@@ -21,7 +21,14 @@ export interface WorkOrder {
   assignedUsername: string | null;
   startDeadline: string | null;
   repairDeadline: string | null;
+  submittedAt: string | null;
   repairSummary: string | null;
+  acceptancePassed: boolean;
+  acceptedAt: string | null;
+  acceptedBy: number | null;
+  rating: number | null;
+  evaluation: string | null;
+  escalationLevel: number;
   createdAt: string;
   updatedAt: string;
 }
