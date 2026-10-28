@@ -85,7 +85,7 @@ java -jar backend/m3-maintenance/target/m3-maintenance-0.1.0.jar
 npm --prefix frontend run dev -- --config vite.m3.config.ts
 ```
 
-访问 **http://127.0.0.1:5173/app/m3**，复用原登录、布局、HTTP客户端；本入口登录成功会回到固定的 M3 路径。选择“返回工作区”仍可进入原 M1 页面。原始 `npm run dev` 保持原行为，不注册 M3；公共维护者将来可把导出的 `m3Routes` 加入统一路由并增加菜单，这轮没有代改这些代码。M3 前端生产构建输出为 `frontend/dist/m3`，不会覆盖原构建。
+2026-10-28统一入口更新：登录后统一返回 http://127.0.0.1:5173/app ，从“校园资源功能”的“物业报修”进入 /app/m3。标准Vite和原vite.m3.config.ts均可使用共享路由和M3代理，不再强制登录回M3；后端仍需单独启动。模块生产构建输出仍为frontend/dist/m3。
 
 正常完成维修并提交后，工单停在“待验收”。报修人在同一页面可以验收通过/不通过并评价；只有通过记录落库后才会调用成员5的恢复函数。不能通过修改请求体或普通撤销接口解除维修限制。
 

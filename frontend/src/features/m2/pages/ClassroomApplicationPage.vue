@@ -17,6 +17,10 @@ import {
 } from "../helpers";
 import { useM2Access } from "../store";
 import { errorMessage } from "../../../shared/api/client";
+import {
+  confirmReservation,
+  reservationTime,
+} from "../../../shared/confirmReservation";
 import type { ApplicationInput, ApplicationReceipt, Classroom } from "../types";
 import "../m2.css";
 const route = useRoute();
@@ -39,6 +43,7 @@ const input = reactive<ApplicationInput>({
 const room = ref<Classroom | null>(null);
 const receipt = ref<ApplicationReceipt | null>(null);
 const busy = ref(false);
+const reviewing = ref(false);
 const error = ref("");
 const unknown = ref(false);
 const loading = ref(true);
@@ -95,8 +100,9 @@ async function recover() {
   }
 }
 async function send() {
-  if (busy.value || !canCreate.value) return;
+  if (busy.value || reviewing.value || !canCreate.value) return;
   error.value = "";
+  const newSubmission = !pendingInput.value;
   if (!pendingInput.value) {
     if (
       !confirmed.value ||
@@ -117,6 +123,30 @@ async function send() {
       purpose: input.purpose.trim(),
       remarks: input.remarks.trim(),
     };
+  }
+  reviewing.value = true;
+  try {
+    const draft = pendingInput.value!;
+    const accepted = await confirmReservation("确认整教室申请", [
+      `教室：${room.value?.name ?? draft.roomCode}（${draft.roomCode}）`,
+      `开始：${reservationTime(draft.startsAt)}`,
+      `结束：${reservationTime(draft.endsAt)}（北京时间）`,
+      `时长：${(Date.parse(draft.endsAt) - Date.parse(draft.startsAt)) / 3600000} 小时`,
+      `活动名称：${draft.activityName}`,
+      `申请用途：${draft.purpose}`,
+      `预计人数：${draft.expectedAttendees} 人`,
+      `备注：${draft.remarks || "无"}`,
+      "提交后进入审批，审批通过并完成资源确认后预约才最终成立。",
+    ]);
+    if (!accepted) {
+      if (newSubmission) {
+        pendingInput.value = null;
+        key.value = "";
+      }
+      return;
+    }
+  } finally {
+    reviewing.value = false;
   }
   busy.value = true;
   try {
@@ -256,7 +286,9 @@ onMounted(async () => {
         您没有提交申请的权限，请联系 M2 负责人。
       </p>
       <fieldset
-        :disabled="busy || !canCreate || room.availability !== 'AVAILABLE'"
+        :disabled="
+          busy || reviewing || !canCreate || room.availability !== 'AVAILABLE'
+        "
       >
         <div class="m2-grid">
           <label class="m2-field m2-wide"

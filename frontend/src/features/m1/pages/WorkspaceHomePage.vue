@@ -68,6 +68,16 @@ onMounted(async () => {
           ><span class="muted">查看教室申请与审批历史 →</span>
         </RouterLink>
         <RouterLink
+          v-if="identity.user?.permissions.includes('workspace:read')"
+          to="/app/m3"
+          class="workspace-link"
+        >
+          <span>物业报修</span>
+          <span class="muted"
+            >提交设施故障，查看派单、维修进度与验收结果 →</span
+          >
+        </RouterLink>
+        <RouterLink
           v-if="m1.user?.permissions.includes('m1:rooms:manage')"
           to="/app/m1/admin/rooms"
           class="workspace-link"
@@ -97,7 +107,8 @@ onMounted(async () => {
             m2.ready &&
             !m1.user?.permissions.length &&
             !identity.user?.permissions.includes('m2:approval:read') &&
-            !m2.permissions.includes('m2:classroom:read')
+            !m2.permissions.includes('m2:classroom:read') &&
+            !identity.user?.permissions.includes('workspace:read')
           "
           class="muted"
         >

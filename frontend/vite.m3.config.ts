@@ -21,7 +21,6 @@ export default defineConfig({
     port: Number(process.env.M3_FRONTEND_PORT ?? 5173),
     strictPort: true,
     proxy: {
-      "/api/v1/m3": process.env.M3_API_PROXY_TARGET ?? "http://127.0.0.1:8083",
       ...createApiProxy(),
     },
   },

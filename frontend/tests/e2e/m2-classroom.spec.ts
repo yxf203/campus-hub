@@ -56,13 +56,37 @@ test.describe("M2 classroom and application acceptance", () => {
   }) => {
     await signIn(page);
     await beginApplication(page, 9);
+    let submissions = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/m2/applications")
+      )
+        submissions++;
+    });
+    await page.getByRole("button", { name: "提交申请", exact: true }).click();
+    const confirmation = page.locator(".el-message-box");
+    await expect(confirmation).toContainText(room!);
+    await expect(confirmation).toContainText("课程大作业真实链路测试");
+    await expect(confirmation).toContainText("预计人数：12 人");
+    await expect(confirmation).toContainText(
+      "验证查询、申请持久化和待审批回执。",
+    );
+    expect(submissions).toBe(0);
+    await confirmation.getByRole("button", { name: "返回修改" }).click();
+    expect(submissions).toBe(0);
+    await expect(page.getByLabel("活动名称", { exact: true })).toHaveValue(
+      "课程大作业真实链路测试",
+    );
     const response = page.waitForResponse(
       (r) =>
         r.url().endsWith("/api/v1/m2/applications") &&
         r.request().method() === "POST",
     );
     await page.getByRole("button", { name: "提交申请", exact: true }).click();
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
     expect((await response).status()).toBe(201);
+    expect(submissions).toBe(1);
     await expect(
       page.getByRole("heading", { name: "申请已提交" }),
     ).toBeVisible();
@@ -120,6 +144,7 @@ test.describe("M2 classroom and application acceptance", () => {
       await route.abort("failed");
     });
     await page.getByRole("button", { name: "提交申请", exact: true }).click();
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "提交结果待确认" }),
     ).toBeVisible();
@@ -240,6 +265,7 @@ test.describe("M2 classroom and application acceptance", () => {
         (el as HTMLButtonElement).click();
         (el as HTMLButtonElement).click();
       });
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
     expect((await response).status()).toBe(201);
     await expect(
       page.getByRole("heading", { name: "申请已提交" }),
@@ -281,6 +307,7 @@ test.describe("M2 classroom and application acceptance", () => {
       page.getByRole("button", { name: "提交申请", exact: true }),
     ).toBeFocused();
     await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "申请已提交" }),
     ).toBeVisible();
@@ -304,6 +331,7 @@ test.describe("M2 classroom and application acceptance", () => {
       fullPage: true,
     });
     await page.getByRole("button", { name: "提交申请", exact: true }).click();
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "申请已提交" }),
     ).toBeVisible();

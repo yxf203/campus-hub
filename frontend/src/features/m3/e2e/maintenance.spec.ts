@@ -13,6 +13,12 @@ test("real login → report → dispatch → repair → waiting for member 6 acc
     await page.getByLabel("账号", { exact: true }).fill(username);
     await page.getByLabel("密码", { exact: true }).fill(password);
     await page.getByRole("button", { name: "登录工作区" }).click();
+    await expect(page).toHaveURL(/\/app\/?$/);
+    await expect(
+      page.getByRole("heading", { name: "工作区", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: /^物业报修/ }).click();
+    await expect(page).toHaveURL(/\/app\/m3$/);
     await expect(
       page.getByRole("heading", { name: "物业报修", exact: true }),
     ).toBeVisible();
