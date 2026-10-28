@@ -14,11 +14,11 @@
 | 风险/讨论问题    | [m3-register](risks/m3-register.md)                                             |
 | API              | [m3-maintenance.openapi.yaml](../contracts/modules/m3-maintenance.openapi.yaml) |
 
-成员5入口位于`workorder/`与`integration/`；成员6入口位于`backend/m3-maintenance/src/main/java/edu/campus/maintenance/`的`acceptance`、`escalation`、`notifications`三个目录。验收评价、超时升级、通知接收/投递已经实现，新增表在 `database/migrations/V011__create_m3_acceptance_notifications_escalation.sql`。恢复函数位于`workorder/WorkOrderService.java`的`requestRestorationAfterAcceptance`；只能在保存真实验收通过记录的同一事务中调用。决策与边界见[ADR-004](decisions/004-m3-member6-acceptance-escalation-notifications.md)。
+成员5入口位于`workorder/`与`integration/`；成员6入口位于`backend/m3-maintenance/src/main/java/edu/campus/maintenance/`的`acceptance`、`escalation`、`notifications`三个目录。验收评价、超时升级、通知接收/投递已经实现，新增表在 `database/migrations/V015__create_m3_acceptance_notifications_escalation.sql`（合入 main 前为 V011，因与 M2 的 V011 重号改名，SQL 内容未改）。恢复函数位于`workorder/WorkOrderService.java`的`requestRestorationAfterAcceptance`；只能在保存真实验收通过记录的同一事务中调用。决策与边界见[ADR-004](decisions/004-m3-member6-acceptance-escalation-notifications.md)。
 
 ## 上传GitHub
 
-先让迁移维护者核对V010/V011与其他分支是否冲突，并由本人审查变更；这不是AI已经完成的评审。以下命令只暂存本轮明确文件，不使用`git add .`，不包含密钥/工具/数据库/构建产物：
+先让迁移维护者核对V010/V015与其他分支是否冲突，并由本人审查变更；这不是AI已经完成的评审。以下命令只暂存本轮明确文件，不使用`git add .`，不包含密钥/工具/数据库/构建产物：
 
 ```sh
 cd "C:/Users/dell/Desktop/lab/campus-hub"
@@ -29,7 +29,7 @@ git add backend/m3-maintenance frontend/src/features/m3 \
   frontend/tests/m3-api.test.ts frontend/tests/m3-policy.test.ts \
   frontend/vite.m3.config.ts frontend/playwright.m3.config.ts \
   database/migrations/V010__create_m3_maintenance.sql \
-  database/migrations/V011__create_m3_acceptance_notifications_escalation.sql \
+  database/migrations/V015__create_m3_acceptance_notifications_escalation.sql \
   contracts/modules/m3-maintenance.openapi.yaml \
   docs/requirements/m3-baseline.md docs/requirements/m3-task-breakdown.md \
   docs/decisions/003-m3-member5-boundary.md \
@@ -47,6 +47,6 @@ git push -u origin codex/m3-member5-workorders
 
 然后在GitHub用该分支向`main`发起PR，由成员6或指定非作者评审。不要用force push，不需要直接改远端main。建议PR描述：
 
-> 实现M3报修、范围内派单、维修记录/完工提交、未开始撤销，以及M1来源受限下架/解除的持久化同步。成员6已补验收评价、超时升级和通知持久化/SMTP适配；验收通过才同事务调用恢复函数，升级不自动验收，通知接收只表示持久化。新增V010/V011、M3独立构建/前端入口与测试过程材料，其他成员源码保持原样。验证和遗留项见docs/testing/m3-test-plan.md；新增测试尚未在本机执行，人工验收、V010/V011认领、真实SMTP与正式部署仍待完成。
+> 实现M3报修、范围内派单、维修记录/完工提交、未开始撤销，以及M1来源受限下架/解除的持久化同步。成员6已补验收评价、超时升级和通知持久化/SMTP适配；验收通过才同事务调用恢复函数，升级不自动验收，通知接收只表示持久化。新增V010/V015（合入 main 前为 V011，因与 M2 的 V011 重号已改名）、M3独立构建/前端入口与测试过程材料，其他成员源码保持原样。验证和遗留项见docs/testing/m3-test-plan.md；新增测试尚未在本机执行，人工验收、V010/V015认领、真实SMTP与正式部署仍待完成。
 
 完成提交、真实Review和课堂讨论后，把实际commit/PR/CI链接与讨论结果追加到本组材料，不预先填写批准人或伪造上传历史。

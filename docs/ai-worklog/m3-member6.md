@@ -10,7 +10,7 @@
 
 - 阅读根 `README.md`、`docs/handover.md`、根/后端/数据库/前端/M3的 `AGENTS.md`、`项目初始方案-v1.1备份.md`、M3需求基线/任务分解/ADR-003/测试计划/风险、M3 OpenAPI、V010、成员5的工单与资源同步实现。
 - 确认成员6入口是 `acceptance/AcceptanceService`、`escalation/EscalationService`、`notifications/NotificationDeliveryService`；恢复函数只能在真实验收通过记录的同一事务中调用。
-- 未修改M1/identity源码、父POM、原路由/客户端/样式/启动脚本或锁文件；新增 V011 和 M3 自己的邮件依赖。
+- 未修改M1/identity源码、父POM、原路由/客户端/样式/启动脚本或锁文件；新增 V011（合入 main 后因与 M2 的 V011 重号改名为 V015，SQL 内容未改）和 M3 自己的邮件依赖。
 
 ## 实现选择
 

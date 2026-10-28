@@ -1,4 +1,4 @@
--- Run once as the table owner/migrator AFTER V011. No role creation, passwords or demo grants here.
+-- Run once as the table owner/migrator AFTER V015 (M3 acceptance/notifications, formerly V011). No role creation, passwords or demo grants here.
 -- A DB administrator must first provision the non-superuser LOGIN role campus_m3 and CONNECT access.
 GRANT USAGE ON SCHEMA public TO campus_m3;
 GRANT SELECT ON m3_staff_scope TO campus_m3;

@@ -11,6 +11,17 @@
 
 V001–V009 和 M3 V010 均不变。旧交接、测试报告、提交中提到的 M2 旧编号属于当时事实，请用上表对应；不能拿旧编号直接定位现在的文件。当前审批、生命周期、公共通知交接及局部 Agent 规则已更新引用。迁移内部历史注释保留，以便 SQL 内容与校验和保持一致。
 
+## 追加：M3 成员6脚本改号 V011 → V015 · 2026-10-28
+
+把 M3 工作分支合入 `main` 时发现，该分支新增的 `V011__create_m3_acceptance_notifications_escalation.sql` 与上表的 M2 V011 重号。按同一规则处理：M3 脚本 **只改文件名，不改内容**，改为 `V015__create_m3_acceptance_notifications_escalation.sql`。
+
+| 原 M3 版本 | 新统一版本 | 文件 |
+| --- | --- | --- |
+| V011 | V015 | V015__create_m3_acceptance_notifications_escalation.sql |
+
+此后完整顺序为 V001–V015：V010 = M3 报修，V011–V014 = M2，V015 = M3 验收/通知/升级。M3 侧 README、ADR-004、需求基线/任务分解、风险登记、测试计划与交付说明中的旧编号已同步；未更新的历史测试报告与 AI 工作日志保留原编号作为当时事实。已执行旧 M3 V011 的库按上文“已执行旧编号的库”同样处理，不要对其 repair 或直接追加新脚本。
+
+
 ## 三类数据库的处理
 
 - **新库**：按现有开发说明建受限角色和数据库，用迁移账号执行 `mvn -N -Pmigrate flyway:migrate`，再执行 `flyway:validate`。完整顺序是 V001–V014；重复 migrate 应为零新增。

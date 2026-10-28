@@ -1,5 +1,15 @@
 # 当前交接 · 2026-10-21
 
+## main 合入 M3 成员6分支与迁移改号 · 2026-10-28（当前）
+
+用户本轮授权把 M3 工作分支合入 `main` 并提交。实际执行：本地 `main` 先 `--no-ff` 合入 `codex/m3-member5-workorders`（b708a1b、8bac92f），随后发现远端 `origin/main` 已被 PR #3 推入 M2（基线 b938b34 → e539799），本地 main 落后 3 / 领先 6；再合并 `origin/main`，文本无冲突（`.env.example`、`AGENTS.md`、`docs/handover.md` 等由 Git 自动合并，M2/M3 两边历史均保留）。
+
+- 真实冲突在迁移编号：M3 分支新增的 `V011__create_m3_acceptance_notifications_escalation.sql` 与 main 上 M2 的 `V011__create_m2_classroom_application.sql` 重号。按[迁移重编号交接](migration-renumbering-20261027.md)“保留 M3 V010、只追加不改历史”的规则，用 `git mv` 把 M3 脚本改名为 `V015__create_m3_acceptance_notifications_escalation.sql`，**SQL 内容未改**，直接引用该文件名的 README、ADR-004、需求基线/任务分解、风险登记、测试计划、`docs/m3-delivery.md`、`scripts/m3/grant-application.sql` 注释与 AI 工作日志已同步更新。M2 自身的 V011–V014 及其文档未改动。
+- 相对 main 的最终迁移顺序为 V001–V015，其中 V010 为 M3 报修、V011–V014 为 M2、V015 为 M3 验收/通知/升级。
+- 验证状态：本轮只执行了 Git 操作和文档一致性核对（对引用 V011 的位置逐一 grep 并更新），**没有重新构建、跑后端集成测试、前端单元/E2E，也没有在空库上按 V001–V015 重跑迁移**。因此合入后“全量迁移可重复执行、后端与前端测试仍通过”属于待验证项，不应据此前述 M2 或 M3 各自的本地/CI 结果推断。
+- 旧数据库：任何已执行过旧 M3 V011 的本地库不能再直接应用新脚本；按既有规则保留旧库原样，另建库按 V001–V015 初始化，不改 `flyway_schema_history`、不 repair/clean。
+- 流程：本次合并由 AI 代为执行合并与提交；按项目规则仍需实际人员验收这批 M3 变更，GitHub 上的 PR 评审不能由 AI 代签。
+
 ## main 整合与迁移重编号 · 2026-10-27（当前）
 
 用户本轮授权完成同步main、冲突处理、重编号、提交及更新PR流程。基线main=b938b34，唯一文字冲突为本文件追加段落，M2/M3两边历史均已保留。M3保留V010，M2原V010–V013顺延V011–V014，四份SQL的Git blob逐一比较完全相同。旧库不repair、不清空、不修改迁移历史；操作与映射见[迁移重编号交接](migration-renumbering-20261027.md)。下方“重号尚未解决”是此前状态。
@@ -368,7 +378,7 @@ M1生产源码、现有接口、依赖及锁文件均未改；M1SecurityIntegrat
 
 - 验收评价：`AcceptanceService` 已实现报修人、版本和 `WAITING_ACCEPTANCE` 校验；通过必须评分、评价可选，保存验收/审计后在同一事务调用成员5 `requestRestorationAfterAcceptance`；驳回必须填写原因、不能带评分，回到 `IN_REPAIR` 并保留 M1 ACTIVE 来源，提交验收截止时间重置为驳回时间 + 24 小时。页面在待验收时向报修人显示验收表单。
 - 超时升级：`EscalationService` 默认每分钟检查 `start_deadline`、`repair_deadline` 和长时间 `STARTING_REPAIR`；记录 `m3_escalation`、审计和通知意图，同一阶段/层级/截止时间只一次。接收人优先房间 `MANAGER`、回退 `DISPATCHER`；不自动验收、不改变工单状态、不解除资源。
-- 通知投递：V011 新增 `m3_notification`、`m3_notification_contact`、`m3_escalation`；M1/M2 使用各自独立 bearer 调用 `/api/v1/m3/internal/notifications`，先持久化并按来源+事件键去重；投递 worker 在事务外调用 SMTP，记录尝试/退避/`MANUAL`，受信服务可重试。邮箱只能来自管理员维护的联系人表，浏览器和 M1/M2 都不能指定邮箱。SMTP 默认关闭，未配置时不会假报已发送。
-- 数据库与依赖：追加 V011，未修改 V010 或更早脚本；仅 M3 自己的 POM 增加 `spring-boot-starter-mail`，未改父 POM、M1/identity 源码、原路由/客户端/样式/脚本/锁文件。V011 编号需在提交前与其他分支重新核对。
+- 通知投递：V015（合入 main 前编号为 V011，因与 M2 的 V011 重号改名，SQL 内容未改）新增 `m3_notification`、`m3_notification_contact`、`m3_escalation`；M1/M2 使用各自独立 bearer 调用 `/api/v1/m3/internal/notifications`，先持久化并按来源+事件键去重；投递 worker 在事务外调用 SMTP，记录尝试/退避/`MANUAL`，受信服务可重试。邮箱只能来自管理员维护的联系人表，浏览器和 M1/M2 都不能指定邮箱。SMTP 默认关闭，未配置时不会假报已发送。
+- 数据库与依赖：追加 V011，未修改 V010 或更早脚本；仅 M3 自己的 POM 增加 `spring-boot-starter-mail`，未改父 POM、M1/identity 源码、原路由/客户端/样式/脚本/锁文件。V011 编号需在提交前与其他分支重新核对（后续已核对：2026-10-28 合入 main 时与 M2 的 V011 重号，本脚本改名为 V015，见下一段）。
 - 验证状态：首次远程 M3 工作流在 testCompile 阶段失败，原因是 `M3IntegrationTest.java:351/357` 将 UUID 查询结果声明为 String；已修正，并用 Prettier 修正两个前端文件。修复后本机实际执行：后端 surefire 37项、real-m1 failsafe 1项、前端 Vitest 31项、格式检查、主/M3生产构建和真实浏览器1项全部通过。V011 随 V001–V011 在嵌入式 PostgreSQL 18.3 上完整迁移并重复校验。上述为本机 Windows/JDK22/Maven 3.8.5 结果，尚未提交/推送后重跑远程 CI；真实 SMTP/邮箱、M2 真实通知调用、浏览器验收闭环和人工评审仍待完成。
 - 入口：`backend/m3-maintenance/README.md`、`docs/decisions/004-m3-member6-acceptance-escalation-notifications.md`、`docs/testing/m3-test-plan.md`、`docs/ai-worklog/m3-member6.md`。

@@ -59,7 +59,7 @@
 
 本机使用 Maven 3.8.5、JDK22（`--release 21`）、嵌入式 PostgreSQL 18.3；远程 CI 使用 Maven 3.9.11、JDK21 和 Ubuntu。上述结果不等于远程修复后运行已通过，仍需成员提交本轮修复后重新触发。本机 `npm` 10 对 `npm run build -- --config vite.m3.config.ts` 的 `--config` 解析与 CI 的 npm 11 不同，因此 M3 构建用等价的 `npx vite build --config vite.m3.config.ts` 验证。
 
-验收测试覆盖：通过后 RESTORING/CLOSED；驳回回 IN_REPAIR、保留 ACTIVE 来源并重置截止；非报修人/陈旧版本/评分与原因规则；`start_deadline`、`repair_deadline` 恰好到期升级且重复执行不重复；`STARTING_REPAIR` 同步停滞可见；通知 M1/M2 bearer、去重、409、未知邮箱字段、可信联系人、MANUAL 后重试、SMTP 失败退避与次数耗尽转 MANUAL。V011 已在真实嵌入式 PostgreSQL 18.3 上随 V001–V011 完整迁移并重复校验。
+验收测试覆盖：通过后 RESTORING/CLOSED；驳回回 IN_REPAIR、保留 ACTIVE 来源并重置截止；非报修人/陈旧版本/评分与原因规则；`start_deadline`、`repair_deadline` 恰好到期升级且重复执行不重复；`STARTING_REPAIR` 同步停滞可见；通知 M1/M2 bearer、去重、409、未知邮箱字段、可信联系人、MANUAL 后重试、SMTP 失败退避与次数耗尽转 MANUAL。V011 已在真实嵌入式 PostgreSQL 18.3 上随 V001–V011 完整迁移并重复校验。合入 main 后，该脚本因与 M2 的 V011 重号已改名为 V015（见[迁移重编号交接](../migration-renumbering-20261027.md)），SQL 内容未改；全量迁移顺序与重复校验需按 V001–V015 重新执行。
 
 ## 尚未验证或尚未实现
 

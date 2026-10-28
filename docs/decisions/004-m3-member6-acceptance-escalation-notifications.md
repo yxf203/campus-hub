@@ -39,7 +39,7 @@
 
 ## 数据与迁移
 
-追加 `V011__create_m3_acceptance_notifications_escalation.sql`：`m3_notification`、`m3_notification_contact`、`m3_escalation` 及受限授权。验收字段复用 V010 已有列，未修改 V010 或更早脚本。应用账号不获得联系人写权限、IAM 读权限、M1 写权限或 DDL。
+追加 `V015__create_m3_acceptance_notifications_escalation.sql`（合入 main 前为 V011，因与 M2 的 V011 重号改名，SQL 内容未改）：`m3_notification`、`m3_notification_contact`、`m3_escalation` 及受限授权。验收字段复用 V010 已有列，未修改 V010 或更早脚本。应用账号不获得联系人写权限、IAM 读权限、M1 写权限或 DDL。
 
 ## 代价与未完成项
 

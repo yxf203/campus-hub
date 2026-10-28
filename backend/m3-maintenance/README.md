@@ -11,7 +11,7 @@
 | 核心业务                                | `src/main/java/edu/campus/maintenance/workorder/WorkOrderService.java`                                                                           |
 | M1 HTTP 客户端与持久化同步              | `src/main/java/edu/campus/maintenance/integration/`                                                                                              |
 | 成员6实现                              | `acceptance/AcceptanceService.java`、`escalation/EscalationService.java`、`notifications/NotificationDeliveryService.java`、`notifications/NotificationController.java`、`notifications/SmtpNotificationTransport.java` |
-| 新迁移                                  | `../../database/migrations/V010__create_m3_maintenance.sql`、`V011__create_m3_acceptance_notifications_escalation.sql`                                                                                      |
+| 新迁移                                  | `../../database/migrations/V010__create_m3_maintenance.sql`、`V015__create_m3_acceptance_notifications_escalation.sql`（合入 main 前为 V011，因与 M2 的 V011 重号改名）                                                                                      |
 | 接口契约                                | `../../contracts/modules/m3-maintenance.openapi.yaml`                                                                                            |
 | 前端                                    | `../../frontend/src/features/m3/`                                                                                                                |
 | 需求、分工、风险、AI记录、测试与Git说明 | `../../docs/requirements/m3-baseline.md`、`m3-task-breakdown.md`，以及 `../../docs/m3-delivery.md` 的链接                                        |
