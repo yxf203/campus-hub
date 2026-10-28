@@ -66,6 +66,28 @@ describe("M3 actions", () => {
       }).start,
     ).toBe(false);
   });
+  it("requires the reporter and server capability to accept a submitted repair", () => {
+    const reporter = {
+      ...access,
+      capabilities: { ...access.capabilities, acceptance: true },
+    };
+    expect(
+      actions(reporter, { ...order, status: "WAITING_ACCEPTANCE" }).accept,
+    ).toBe(true);
+    expect(
+      actions(reporter, { ...order, status: "IN_REPAIR" }).accept,
+    ).toBe(false);
+    expect(
+      actions(reporter, {
+        ...order,
+        reporterId: 2,
+        status: "WAITING_ACCEPTANCE",
+      }).accept,
+    ).toBe(false);
+    expect(
+      actions(access, { ...order, status: "WAITING_ACCEPTANCE" }).accept,
+    ).toBe(false);
+  });
   it("reuses the submission key after a failed response, changing it only for changed content", () => {
     const input = {
       roomCode: "TEST",

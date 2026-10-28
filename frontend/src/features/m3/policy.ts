@@ -34,6 +34,10 @@ export function actions(access: Access, order: WorkOrder) {
     retry:
       (dispatch || repair) &&
       ["STARTING_REPAIR", "RESTORING"].includes(order.status),
+    accept:
+      access.capabilities.acceptance &&
+      order.reporterId === access.identity.id &&
+      order.status === "WAITING_ACCEPTANCE",
   };
 }
 

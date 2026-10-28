@@ -6,9 +6,9 @@
 | T2 报修/查询/撤销     | 成员5                         | WorkOrderService、页面、V010、测试                            | identity `/auth/me`，M1房间只读字段                               |
 | T3 派单与维修         | 成员5                         | 派单/开始/记录/完工API与页面                                  | 管理员提前配置M3人员与房间授权                                    |
 | T4 M1写回与恢复       | 成员5                         | M1ResourceClient、ResourceSyncWorker、恢复函数                | 真实M1 PUT，双方配置独立M1_M3_TOKEN；恢复依赖T6                   |
-| T5 超时升级           | 成员6                         | EscalationService.escalateOverdue函数体、新迁移/测试          | 使用已保存的两个截止时间；持久化升级和通知意图，禁止自动验收      |
-| T6 验收评价           | 成员6                         | AcceptanceService.acceptAndEvaluate函数体、页面/测试          | 保存验收与审计后同事务调用成员5恢复函数；驳回回IN_REPAIR          |
-| T7 通知投递           | 成员6                         | NotificationDeliveryService两个函数体、受限服务API、迁移/测试 | 可信邮箱来源、SMTP、M1/M2接收契约；不能把当前事件表当成已发送邮件 |
+| T5 超时升级           | 成员6                         | EscalationService、V011升级表、定时入口、测试                 | 已实现；使用两个截止时间与同步停滞可见性；禁止自动验收            |
+| T6 验收评价           | 成员6                         | AcceptanceService、页面、测试                                 | 已实现；通过评分/驳回原因，保存验收与审计后同事务调用成员5恢复函数 |
+| T7 通知投递           | 成员6                         | NotificationDeliveryService、NotificationController、V011、SMTP适配器 | 已实现持久化去重、可信联系人、受限服务API、投递/重试；真实SMTP待验证 |
 | T8 测试/留痕/讨论     | 成员5起草，两人各自补实际证据 | 测试计划、真实结果、AI摘要、风险与Git说明                     | 人工复核、Review和远程CI仍待实际执行                              |
 
 ```mermaid
@@ -24,6 +24,6 @@ flowchart LR
   E --> N[成员6通知持久化与投递]
 ```
 
-成员6最小接入顺序：先实现验收（可让完整闭环演示），再做超时升级，最后实现通知公共能力与各组真实调用。验收事务应：锁工单→检查报修人/版本/WAITING_ACCEPTANCE→保存通过记录和评分/评价及审计→调用 `requestRestorationAfterAcceptance`。该函数加入现有事务，创建可靠解除任务；不得直接把 CLOSED 写入数据库。驳回只改回IN_REPAIR并保留原ACTIVE来源，是否重设维修截止时间须形成明确业务决定并补边界测试。
+成员6接入已按以下顺序完成：验收（完整闭环可演示）→超时升级→通知持久化/SMTP适配。验收事务：锁工单→检查报修人/版本/WAITING_ACCEPTANCE→保存通过记录和评分/评价及审计→调用 `requestRestorationAfterAcceptance`；不直接写 CLOSED。驳回回 `IN_REPAIR`、保留原 ACTIVE 来源，并明确把提交验收截止时间重置为驳回时间 + 24 小时（见 ADR-004），让维修人员继续处理后可重新提交。
 
-没有要求成员6导入M1 Repository，也不应另建通知公共服务集群或重构身份模块。需要新表时在全局迁移目录追加新的唯一版本，不修改已执行V010。
+没有要求成员6导入M1 Repository，也没有另建通知公共服务集群或重构身份模块。新增表在全局迁移目录追加唯一版本 V011，未修改已执行的 V010。M1/M2 通知接收使用各自独立 bearer；联系人邮箱由受信管理员写 M3 自有表，应用只读。

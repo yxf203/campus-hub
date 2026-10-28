@@ -53,3 +53,13 @@ export const change = (
     `/m3/work-orders/${order.id}/${action}`,
     action === "sync/retry" ? {} : { ...extra, expectedVersion: order.version },
   );
+export interface AcceptanceDecision {
+  passed: boolean;
+  rating: number | null;
+  evaluation: string | null;
+}
+export const accept = (order: WorkOrder, decision: AcceptanceDecision) =>
+  write<WorkOrder>(`/m3/work-orders/${order.id}/acceptance`, {
+    ...decision,
+    expectedVersion: order.version,
+  });
