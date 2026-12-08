@@ -1,20 +1,26 @@
 import axios from "axios";
 import { api } from "../../shared/api/client";
-import type { Access, Detail, ReportInput, WorkOrder } from "./types";
+import type {
+  Access,
+  Assignees,
+  Detail,
+  ReportInput,
+  Room,
+  WorkOrder,
+} from "./types";
 
 export const getAccess = async () => (await api.get<Access>("/m3/me")).data;
-export const getRooms = async () =>
-  (await api.get<{ roomCode: string; name: string }[]>("/m3/rooms")).data;
-export const getOrders = async (offset = 0) =>
+export const getRooms = async () => (await api.get<Room[]>("/m3/rooms")).data;
+export const getOrders = async (offset = 0, awaitingMyAcceptance = false) =>
   (
     await api.get<WorkOrder[]>("/m3/work-orders", {
-      params: { limit: 50, offset },
+      params: { limit: 50, offset, awaitingMyAcceptance },
     })
   ).data;
 export const getDetail = async (id: string) =>
   (await api.get<Detail>(`/m3/work-orders/${id}`)).data;
-export const getTechnicians = async (roomCode: string) =>
-  (await api.get<string[]>("/m3/technicians", { params: { roomCode } })).data;
+export const getAssignees = async (roomCode: string) =>
+  (await api.get<Assignees>("/m3/assignees", { params: { roomCode } })).data;
 
 async function write<T>(
   path: string,

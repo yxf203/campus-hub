@@ -103,7 +103,7 @@ class M3IntegrationTest {
         TestDatabase.ADMIN.update("DELETE FROM m3_notification_contact");
         TestDatabase.ADMIN.update("DELETE FROM m3_resource_task"); TestDatabase.ADMIN.update("DELETE FROM m3_work_order_event");
         TestDatabase.ADMIN.update("DELETE FROM m3_work_order"); TestDatabase.ADMIN.update("DELETE FROM m3_staff_scope");
-        room = "M3-TEST-" + UUID.randomUUID().toString().substring(0, 8);
+        room = "JA" + UUID.randomUUID().toString().substring(0, 8);
         TestDatabase.ADMIN.update("INSERT INTO m1_room(room_code,name,department_code) VALUES (?,?,'CS')", room, "合成测试房间");
         for (String[] grant : List.of(new String[]{"dispatcher", "DISPATCHER"}, new String[]{"tech", "TECHNICIAN"}))
             TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope(username,role,room_code) VALUES (?,?,?)", grant[0], grant[1], room);
@@ -155,38 +155,40 @@ class M3IntegrationTest {
         assertEquals(404, get("/work-orders/" + id, "other").statusCode());
         assertEquals(0, node(get("/work-orders", "other")).size());
         assertEquals(1, node(get("/work-orders", "dispatcher")).size());
-        assertEquals(0, node(get("/work-orders", "tech")).size());
-        assertEquals(403, action(id, "assign", "student", Map.of("expectedVersion", 1, "technicianUsername", "tech")).statusCode());
+        assertEquals(1, node(get("/work-orders", "tech")).size());
+        assertEquals(403, action(id, "assign", "student", assignment(1, "tech")).statusCode());
         TestDatabase.ADMIN.update("DELETE FROM m3_staff_scope WHERE username='dispatcher'");
-        assertEquals(403, action(id, "assign", "dispatcher", Map.of("expectedVersion", 1, "technicianUsername", "tech")).statusCode());
+        assertEquals(403, action(id, "assign", "dispatcher", assignment(1, "tech")).statusCode());
     }
     @Test void dispatcherMustChooseAnAuthorizedTechnician() throws Exception {
         String id = report("assign").path("id").asText();
-        assertEquals(400, action(id, "assign", "dispatcher", Map.of("expectedVersion", 1, "technicianUsername", "student")).statusCode());
+        assertEquals(400, action(id, "assign", "dispatcher", assignment(1, "student")).statusCode());
         JsonNode assigned = assigned(id, 1);
         assertEquals("tech", assigned.path("assignedUsername").asText());
         assertEquals("2026-10-26T20:00:00Z", Instant.parse(assigned.path("startDeadline").asText()).toString());
-        assertEquals(409, action(id, "assign", "dispatcher", Map.of("expectedVersion", 1, "technicianUsername", "tech")).statusCode());
+        assertEquals(409, action(id, "assign", "dispatcher", assignment(1, "tech")).statusCode());
         clock.advance(Duration.ofHours(1)); JsonNode again = assigned(id, 2);
         assertEquals(assigned.path("startDeadline"), again.path("startDeadline"));
     }
-    @Test void startRequiresAssignedWorkerAndM1Acknowledgment() throws Exception {
-        String id = report("start").path("id").asText(); assigned(id, 1);
+    @Test void openingRepairRequiresAssignmentAndDoesNotCallM1() throws Exception {
+        String id = report("start").path("id").asText();
+        assigned(id, 1);
         assertEquals(403, action(id, "start", "dispatcher", Map.of("expectedVersion", 2)).statusCode());
         assertEquals(200, action(id, "start", "tech", Map.of("expectedVersion", 2)).statusCode());
-        assertEquals("STARTING_REPAIR", order(id).path("status").asText());
-        assertEquals(1L, count("m3_resource_task")); assertEquals(0, applies.get());
-        assertEquals(1, worker.runBatch());
         assertEquals("IN_REPAIR", order(id).path("status").asText());
-        assertEquals(0, worker.runBatch()); assertEquals(1, applies.get());
+        assertEquals("2026-10-27T12:00:00Z", Instant.parse(order(id).path("repairDeadline").asText()).toString());
+        assertEquals(0L, count("m3_resource_task"));
+        assertEquals(0, worker.runBatch());
+        assertEquals(0, applies.get());
     }
-    @Test void concurrentStartCannotCreateTwoCommands() throws Exception {
+    @Test void concurrentStartRecordsOneStartWithoutResourceCommands() throws Exception {
         String id = report("start-race").path("id").asText(); assigned(id, 1);
         var pool = Executors.newFixedThreadPool(2);
         try {
             var a = pool.submit(() -> action(id, "start", "tech", Map.of("expectedVersion", 2)).statusCode());
             var b = pool.submit(() -> action(id, "start", "tech", Map.of("expectedVersion", 2)).statusCode());
-            assertEquals(Set.of(200, 409), Set.of(a.get(), b.get())); assertEquals(1L, count("m3_resource_task"));
+            assertEquals(Set.of(200, 409), Set.of(a.get(), b.get())); assertEquals(0L, count("m3_resource_task"));
+            assertEquals(1L, db.queryForObject("SELECT count(*) FROM m3_work_order_event WHERE event_type='REPAIR_STARTED'", Long.class));
         } finally { pool.shutdownNow(); }
     }
     @Test void startCannotBeCancelledOrSubmittedUntilSynchronized() throws Exception {
@@ -462,15 +464,155 @@ class M3IntegrationTest {
         assertEquals(404, absent.statusCode()); assertTrue(node(absent).has("requestId"));
     }
 
+    @Test void reportStartsUnclassifiedAndOnlyActiveScopedBuildingsAreListed() throws Exception {
+        TestDatabase.ADMIN.update("INSERT INTO m1_room(room_code,name,department_code,active) VALUES ('JB-test-disabled','停用','CS',false)");
+        assertEquals("JA", node(get("/rooms", "student")).get(0).path("buildingCode").asText());
+        assertFalse(get("/rooms", "student").body().contains("JB-test-disabled"));
+        assertEquals(403, get("/rooms", "tech").statusCode());
+        assertEquals(403, post("/work-orders", "dispatcher", reportBody(), "staff").statusCode());
+        var forged = new LinkedHashMap<>(reportBody());
+        forged.put("priority", "URGENT");
+        assertEquals(400, post("/work-orders", "student", forged, "forged-priority").statusCode());
+        assertTrue(report("real-report").path("priority").isNull());
+    }
+
+    @Test void technicianCanDispatchExternalRepairAndOnlySelectedManagerCanRecordIt() throws Exception {
+        String id = report("external").path("id").asText();
+        assertEquals(200, get("/assignees?roomCode=" + room, "tech").statusCode());
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('other','MANAGER',?),('manager','MANAGER',?)", room, room);
+        var external = Map.of("expectedVersion", 1, "priority", "URGENT", "assignmentType", "EXTERNAL",
+            "assignedUsername", "manager", "externalProvider", "  合成厂家  ");
+        var result = action(id, "assign", "tech", external);
+        assertEquals(200, result.statusCode(), result.body());
+        assertEquals("合成厂家", node(result).path("externalProvider").asText());
+        assertEquals("tech", node(result).path("dispatcherUsername").asText());
+        assertEquals("URGENT", node(result).path("priority").asText());
+        assertFalse(node(result).path("priorityDecidedAt").isNull());
+        assertEquals(403, action(id, "start", "other", Map.of("expectedVersion", 2)).statusCode());
+        assertEquals(403, action(id, "start", "tech", Map.of("expectedVersion", 2)).statusCode());
+        assertEquals(200, action(id, "start", "manager", Map.of("expectedVersion", 2)).statusCode());
+        assertEquals(200, action(id, "repair-notes", "manager", Map.of("expectedVersion", 3, "note", "更换灯泡")).statusCode());
+        assertEquals(200, action(id, "submit", "manager", Map.of("expectedVersion", 4)).statusCode());
+        assertEquals(1, node(get("/work-orders?awaitingMyAcceptance=true", "tech")).size());
+        assertEquals(0, node(get("/work-orders?awaitingMyAcceptance=true", "manager")).size());
+        assertEquals(0, node(get("/work-orders?awaitingMyAcceptance=true", "student")).size());
+        assertEquals(403, action(id, "acceptance", "student", Map.of("expectedVersion", 5, "passed", true)).statusCode());
+        assertEquals("tech", db.queryForObject("""
+            SELECT metadata->>'dispatcherUsername' FROM m3_work_order_event WHERE event_type='REPAIR_SUBMITTED'
+            """, String.class));
+        assertEquals(0L, count("m3_resource_task"));
+    }
+
+    @Test void reassignRecordsTheLatestDispatcherAndKeepsThePreviousAssignedAccount() throws Exception {
+        String id = report("reassign-actor").path("id").asText();
+        assigned(id, 1);
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('manager','MANAGER',?)", room);
+        var result = action(id, "assign", "manager", assignment(2, "tech"));
+        assertEquals(200, result.statusCode(), result.body());
+        assertEquals(5L, node(result).path("dispatcherId").asLong());
+        assertEquals(2L, db.queryForObject("""
+            SELECT count(*) FROM m3_work_order_event WHERE event_type='ASSIGNED'
+            """, Long.class));
+        assertEquals("tech", db.queryForObject("""
+            SELECT metadata->>'previousAssignedUsername' FROM m3_work_order_event
+            WHERE event_type='ASSIGNED' ORDER BY id DESC LIMIT 1
+            """, String.class));
+    }
+
+    @Test void advisoryAndReplayExposeOnlyPublicDataAndKeepOtherOpenFaults() throws Exception {
+        var first = report("advisory-one");
+        report("advisory-one");
+        var second = report("advisory-two");
+        String path = "/fault-advisories?roomCode=" + room;
+        JsonNode hints = node(get(path, "other"));
+        assertEquals(2, hints.size());
+        assertEquals(Set.of("roomCode", "faultSummary", "reportedAt"),
+            new HashSet<>(hints.get(0).properties().stream().map(Map.Entry::getKey).toList()));
+        assertEquals(0, node(get(path, "other-dept")).size());
+        String feed = "/internal/fault-report-events";
+        assertEquals(403, get(feed, "student").statusCode());
+        JsonNode one = node(internalGet(feed + "?limit=1", M1_NOTIFY_TOKEN));
+        JsonNode replay = node(internalGet(feed + "?limit=1", M2_NOTIFY_TOKEN));
+        assertEquals(one, replay);
+        assertEquals(1, one.path("events").size());
+        assertEquals(1, node(internalGet(feed + "?after=" + one.path("nextCursor").asLong(), M1_NOTIFY_TOKEN)).path("events").size());
+        assertEquals(200, action(first.path("id").asText(), "cancel", "student", Map.of("expectedVersion", 1)).statusCode());
+        assertEquals(1, node(get(path, "other")).size());
+        UUID secondId = UUID.fromString(second.path("id").asText());
+        assigned(secondId.toString(), 1);
+        action(secondId.toString(), "start", "tech", Map.of("expectedVersion", 2));
+        action(secondId.toString(), "repair-notes", "tech", Map.of("expectedVersion", 3, "note", "实际修复"));
+        action(secondId.toString(), "submit", "tech", Map.of("expectedVersion", 4));
+        // Simulate member 6's trusted persistence; exercise the shared close primitive separately.
+        TestDatabase.ADMIN.update("UPDATE m3_work_order SET acceptance_passed=true, accepted_by=2, accepted_at=now() WHERE id=?", secondId);
+        assertEquals("CLOSED", orders.requestRestorationAfterAcceptance(secondId,
+            new Actor(2, "dispatcher", "合成派单人", "CS")).status());
+        assertEquals(0, node(get(path, "other")).size());
+        assertEquals(0L, count("m3_resource_task"));
+        assertEquals(2L, count("m3_fault_report_event"));
+    }
+
+    @Test void migrationUpgradesExistingV015OrdersWithoutInventingADispatcherOrLosingTheSource() throws Exception {
+        String name = "m3_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        TestDatabase.ADMIN.execute("CREATE DATABASE " + name);
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+            TestDatabase.PG.getJdbcUrl("postgres", name), "postgres", "");
+        var legacy = new JdbcTemplate(source);
+        String location = "filesystem:" + java.nio.file.Path.of("../../database/migrations").toAbsolutePath().normalize();
+        var oldFlyway = org.flywaydb.core.Flyway.configure().dataSource(source).locations(location)
+            .target("15").cleanDisabled(true).load();
+        oldFlyway.migrate();
+        UUID oldId = UUID.randomUUID();
+        legacy.update("""
+            INSERT INTO m3_work_order(id, reporter_id, reporter_username, request_key, room_code, title, description,
+              priority, status, assigned_username, resource_version, block_starts_at, created_at, updated_at)
+            VALUES (?,1,'student','legacy','JA101','历史故障','历史描述','URGENT','IN_REPAIR','tech',1,now(),now(),now())
+            """, oldId);
+        var currentFlyway = org.flywaydb.core.Flyway.configure().dataSource(source).locations(location)
+            .cleanDisabled(true).load();
+        assertEquals(1, currentFlyway.migrate().migrationsExecuted);
+        currentFlyway.validate();
+        var row = legacy.queryForMap("SELECT * FROM m3_work_order WHERE id=?", oldId);
+        assertEquals("IN_REPAIR", row.get("status"));
+        assertEquals("URGENT", row.get("priority"));
+        assertEquals(1L, row.get("resource_version"));
+        assertNull(row.get("dispatcher_id"));
+        assertNull(row.get("public_fault_summary"));
+        assertEquals(0L, legacy.queryForObject("SELECT count(*) FROM m3_fault_report_event", Long.class));
+    }
+
+    HttpResponse<String> internalGet(String path, String bearer) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/m3" + path))
+            .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + bearer).GET().build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     long count(String table) { return db.queryForObject("SELECT count(*) FROM " + table, Long.class); }
-    Map<String, Object> reportBody() { return Map.of("roomCode", room, "title", "合成故障", "description", "仅用于自动化验证", "priority", "NORMAL"); }
+    Map<String, Object> reportBody() { return Map.of("roomCode", room, "title", "合成故障", "description", "仅用于自动化验证"); }
     JsonNode report(String key) throws Exception { var res = post("/work-orders", "student", reportBody(), key); assertEquals(200, res.statusCode(), res.body()); return node(res); }
     JsonNode assigned(String id, long version) throws Exception {
-        var res = action(id, "assign", "dispatcher", Map.of("expectedVersion", version, "technicianUsername", "tech")); assertEquals(200, res.statusCode(), res.body()); return node(res);
+        var res = action(id, "assign", "dispatcher", assignment(version, "tech")); assertEquals(200, res.statusCode(), res.body()); return node(res);
+    }
+    Map<String, Object> assignment(long version, String username) {
+        return Map.of("expectedVersion", version, "priority", "NORMAL", "assignmentType", "INTERNAL",
+            "assignedUsername", username);
     }
     String starting() throws Exception {
-        String id = report(UUID.randomUUID().toString()).path("id").asText(); assigned(id, 1);
-        var res = action(id, "start", "tech", Map.of("expectedVersion", 2)); assertEquals(200, res.statusCode(), res.body()); return id;
+        String id = report(UUID.randomUUID().toString()).path("id").asText();
+        assigned(id, 1);
+        UUID uuid = UUID.fromString(id);
+        // Simulate data persisted by V010 before this deployment. The new API cannot enqueue ACTIVE.
+        TestDatabase.ADMIN.update("""
+            UPDATE m3_work_order SET status='STARTING_REPAIR', dispatcher_id=NULL, dispatcher_username=NULL,
+              priority_decided_at=NULL, assignment_type=NULL, resource_version=1, block_starts_at=?, version=3
+            WHERE id=?
+            """, orders.now(), uuid);
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m3_resource_task(id,work_order_id,source_version,room_code,desired_state,starts_at,reason,state,available_at,created_at)
+            VALUES (?, ?, 1, ?, 'ACTIVE', ?, ?, 'PENDING', ?, ?)
+            """, UUID.randomUUID(), uuid, room, orders.now(), "工单 " + uuid + " 维修下架", orders.now(), orders.now());
+        orders.event(uuid, "REPAIR_REQUESTED", "tech", "历史维修下架请求");
+        return id;
     }
     String waitingAcceptance() throws Exception {
         String id = starting(); worker.runBatch();
@@ -508,7 +650,7 @@ class M3IntegrationTest {
             server.createContext("/api/v1/auth/me", exchange -> {
                 String cookie = exchange.getRequestHeaders().getFirst("Cookie");
                 String user = cookie == null ? "" : cookie.substring("SESSION=".length());
-                long id = switch (user) { case "student" -> 1; case "dispatcher" -> 2; case "tech" -> 3; default -> 4; };
+                long id = switch (user) { case "student" -> 1; case "dispatcher" -> 2; case "tech" -> 3; case "manager" -> 5; default -> 4; };
                 var body = Map.of("id", id, "username", user, "displayName", "合成身份", "departmentCode", user.equals("other-dept") ? "OTHER" : "CS",
                     "permissions", user.equals("no-permission") ? List.of() : List.of("workspace:read"));
                 byte[] bytes = JSON.writeValueAsBytes(body); exchange.getResponseHeaders().add("Content-Type", "application/json");

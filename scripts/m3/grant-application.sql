@@ -12,3 +12,5 @@ GRANT SELECT ON m3_notification_contact TO campus_m3;
 GRANT SELECT, INSERT, UPDATE ON m3_notification TO campus_m3;
 GRANT SELECT, INSERT, UPDATE ON m3_escalation TO campus_m3;
 GRANT USAGE, SELECT ON SEQUENCE m3_escalation_id_seq TO campus_m3;
+GRANT SELECT, INSERT ON m3_fault_report_event TO campus_m3;
+GRANT USAGE ON SEQUENCE m3_fault_report_event_id_seq TO campus_m3;

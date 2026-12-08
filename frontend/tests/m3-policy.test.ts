@@ -5,6 +5,7 @@ import type { Access, WorkOrder } from "../src/features/m3/types";
 const access: Access = {
   identity: { id: 1, username: "student", displayName: "合成学生" },
   scopes: [],
+  canReport: true,
   capabilities: { acceptance: false, escalation: false, notifications: false },
 };
 const order = {
@@ -93,7 +94,6 @@ describe("M3 actions", () => {
       roomCode: "TEST",
       title: "灯具故障",
       description: "无法开启",
-      priority: "NORMAL" as const,
     };
     const first = reportAttempt(null, input);
     expect(reportAttempt(first, { ...input })).toBe(first);

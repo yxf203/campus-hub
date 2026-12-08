@@ -11,7 +11,8 @@ public record WorkOrder(UUID id, long reporterId, String reporterUsername, Strin
     OffsetDateTime repairDeadline, String repairSummary, OffsetDateTime submittedAt,
     boolean acceptancePassed, OffsetDateTime acceptedAt, Long acceptedBy, Integer rating, String evaluation,
     int escalationLevel, long resourceVersion, OffsetDateTime blockStartsAt,
-    OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+    OffsetDateTime createdAt, OffsetDateTime updatedAt, Long dispatcherId, String dispatcherUsername,
+    OffsetDateTime priorityDecidedAt, String assignmentType, String externalProvider) {
     public static WorkOrder map(ResultSet r, int n) throws SQLException {
         return new WorkOrder(r.getObject("id", UUID.class), r.getLong("reporter_id"), r.getString("reporter_username"),
             r.getString("room_code"), r.getString("title"), r.getString("description"), r.getString("priority"),
@@ -20,7 +21,9 @@ public record WorkOrder(UUID id, long reporterId, String reporterUsername, Strin
             r.getString("repair_summary"), time(r, "submitted_at"), r.getBoolean("acceptance_passed"),
             time(r, "accepted_at"), (Long) r.getObject("accepted_by"), (Integer) r.getObject("rating", Integer.class),
             r.getString("evaluation"), r.getInt("escalation_level"), r.getLong("resource_version"),
-            time(r, "block_starts_at"), time(r, "created_at"), time(r, "updated_at"));
+            time(r, "block_starts_at"), time(r, "created_at"), time(r, "updated_at"), (Long) r.getObject("dispatcher_id"),
+            r.getString("dispatcher_username"), time(r, "priority_decided_at"),
+            r.getString("assignment_type"), r.getString("external_provider"));
     }
     private static OffsetDateTime time(ResultSet r, String column) throws SQLException { return r.getObject(column, OffsetDateTime.class); }
 }

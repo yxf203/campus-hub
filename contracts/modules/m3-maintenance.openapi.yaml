@@ -2,7 +2,7 @@
 "info":
   "title": "Campus M3 Maintenance — member 5"
   "version": "0.1.0"
-  "description": "Current repository contract, 2026-10-28. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. Reporter acceptance/evaluation is implemented; a rejection keeps the room blocked. Escalation records SLA breaches without auto-accepting. Notification intents from M1/M2 use independent service bearers and trusted M3 contacts; 202 means persisted, not delivered."
+  "description": "Member 5 December increment and retained historical operations. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. New repair starts do not create M1 restrictions. The old reporter acceptance endpoint is available only for orders without a recorded dispatcher. Member 6 will connect dispatcher acceptance and separate rating. Escalation records SLA breaches without auto-accepting. Notification intents from M1/M2 use independent service bearers and trusted M3 contacts; 202 means persisted, not delivered."
 "servers":
   - "url": "/"
 "paths":
@@ -213,7 +213,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/rooms":
     "get":
-      "summary": "Active M1 rooms visible to the current department"
+      "summary": "Active JA or JB rooms visible to the current reporter"
       "security":
         - "CampusSession": []
       "parameters": []
@@ -320,7 +320,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders":
     "get":
-      "summary": "Only own, dispatched-scope, or assigned-scope work orders; newest first"
+      "summary": "Own or staff-visible work orders, newest first; optionally only work dispatched by the caller and awaiting acceptance"
       "security":
         - "CampusSession": []
       "parameters":
@@ -337,6 +337,11 @@
             "type": "integer"
             "minimum": 0
             "default": 0
+        - "name": "awaitingMyAcceptance"
+          "in": "query"
+          "schema":
+            "type": "boolean"
+            "default": false
       "responses":
         "200":
           "description": "Success"
@@ -511,7 +516,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/assign":
     "post":
-      "summary": "Dispatcher/manager in room scope; technician must hold room scope; preserve original SLA"
+      "summary": "Assign in room scope and decide priority; preserve original start SLA on reassignment"
       "security":
         - "CampusSession": []
       "parameters":
@@ -584,7 +589,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/start":
     "post":
-      "summary": "Assigned scoped technician; persists ACTIVE intent, returns STARTING_REPAIR"
+      "summary": "Authorized repair recorder; enters IN_REPAIR without issuing an M1 occupancy command"
       "security":
         - "CampusSession": []
       "parameters":
@@ -657,7 +662,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/repair-notes":
     "post":
-      "summary": "Assigned scoped technician in IN_REPAIR; append immutable audit and latest summary"
+      "summary": "Authorized repair recorder in IN_REPAIR; append immutable audit and latest summary"
       "security":
         - "CampusSession": []
       "parameters":
@@ -730,7 +735,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/submit":
     "post":
-      "summary": "Assigned scoped technician with a saved repair record; WAITING_ACCEPTANCE"
+      "summary": "Authorized repair recorder with a saved repair record; WAITING_ACCEPTANCE"
       "security":
         - "CampusSession": []
       "parameters":
@@ -943,7 +948,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/acceptance":
     "post":
-      "summary": "Reporter acceptance/evaluation; a pass requests restoration, a rejection returns to IN_REPAIR"
+      "summary": "Historical orders without a dispatcher only; a pass requests restoration, a rejection returns to IN_REPAIR"
       "security":
         - "CampusSession": []
       "parameters":
@@ -1014,6 +1019,83 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/assignees":
+    "get":
+      "summary": "Eligible technicians and external-repair coordinators in the room"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "roomCode"
+          "in": "query"
+          "required": true
+          "schema": { "type": "string", "maxLength": 64 }
+      "responses":
+        "200":
+          "description": "Assignable scoped accounts"
+          "content":
+            "application/json":
+              "schema":
+                "type": "object"
+                "required": ["technicians", "externalCoordinators"]
+                "properties":
+                  "technicians":
+                    "type": "array"
+                    "items": { "type": "string" }
+                  "externalCoordinators":
+                    "type": "array"
+                    "items": { "type": "string" }
+        "403":
+          "description": "No room dispatch scope"
+  "/api/v1/m3/fault-advisories":
+    "get":
+      "summary": "Unresolved public fault summaries in active rooms visible to the caller"
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "roomCode"
+          "in": "query"
+          "required": true
+          "style": "form"
+          "explode": true
+          "schema":
+            "type": "array"
+            "minItems": 1
+            "maxItems": 100
+            "items": { "type": "string", "maxLength": 64 }
+      "responses":
+        "200":
+          "description": "Open fault summaries only; an empty array means none in scope"
+          "content":
+            "application/json":
+              "schema":
+                "type": "array"
+                "items": { "$ref": "#/components/schemas/FaultAdvisory" }
+        "400":
+          "description": "Invalid room selection"
+        "401":
+          "description": "Login required"
+  "/api/v1/m3/internal/fault-report-events":
+    "get":
+      "summary": "Read new report events in commit-safe cursor order; M1/M2 tokens only"
+      "security":
+        - "ServiceToken": []
+      "parameters":
+        - "name": "after"
+          "in": "query"
+          "schema": { "type": "integer", "format": "int64", "minimum": 0, "default": 0 }
+        - "name": "limit"
+          "in": "query"
+          "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+      "responses":
+        "200":
+          "description": "Read-only replay page; save nextCursor after processing the page"
+          "content":
+            "application/json":
+              "schema": { "$ref": "#/components/schemas/FaultReportPage" }
+        "400":
+          "description": "Invalid cursor or page size"
+        "403":
+          "description": "Missing or invalid service token"
   "/api/v1/m3/internal/notifications":
     "post":
       "summary": "M1/M2 persists a notification intent; 202 is not proof of delivery"
@@ -1138,7 +1220,6 @@
         - "roomCode"
         - "title"
         - "description"
-        - "priority"
       "properties":
         "roomCode":
           "type": "string"
@@ -1146,17 +1227,13 @@
           "minLength": 1
         "title":
           "type": "string"
+          "description": "Public fault summary visible to reservation users. Do not include personal information."
           "maxLength": 120
           "minLength": 1
         "description":
           "type": "string"
           "maxLength": 3000
           "minLength": 1
-        "priority":
-          "type": "string"
-          "enum":
-            - "NORMAL"
-            - "URGENT"
     "Change":
       "type": "object"
       "additionalProperties": false
@@ -1170,18 +1247,28 @@
     "Assignment":
       "type": "object"
       "additionalProperties": false
-      "required":
-        - "expectedVersion"
-        - "technicianUsername"
+      "required": ["expectedVersion", "priority", "assignmentType", "assignedUsername"]
       "properties":
         "expectedVersion":
           "type": "integer"
           "format": "int64"
           "minimum": 1
-        "technicianUsername":
+        "priority":
           "type": "string"
-          "maxLength": 64
+          "enum": ["NORMAL", "URGENT"]
+        "assignmentType":
+          "type": "string"
+          "enum": ["INTERNAL", "EXTERNAL"]
+        "assignedUsername":
+          "type": "string"
           "minLength": 1
+          "maxLength": 64
+          "description": "Scoped technician for INTERNAL or scoped MANAGER coordinator for EXTERNAL."
+        "externalProvider":
+          "type": "string"
+          "nullable": true
+          "maxLength": 200
+          "description": "Required for EXTERNAL; absent or null for INTERNAL."
     "RepairNote":
       "type": "object"
       "additionalProperties": false
@@ -1305,6 +1392,8 @@
           "maxLength": 3000
         "priority":
           "type": "string"
+          "nullable": true
+          "description": "Null until the dispatcher decides."
           "enum":
             - "NORMAL"
             - "URGENT"
@@ -1330,6 +1419,24 @@
         "assignedUsername":
           "type": "string"
           "maxLength": 64
+          "nullable": true
+        "dispatcherId":
+          "type": "integer"
+          "format": "int64"
+          "nullable": true
+        "dispatcherUsername":
+          "type": "string"
+          "nullable": true
+        "priorityDecidedAt":
+          "type": "string"
+          "format": "date-time"
+          "nullable": true
+        "assignmentType":
+          "type": "string"
+          "enum": ["INTERNAL", "EXTERNAL"]
+          "nullable": true
+        "externalProvider":
+          "type": "string"
           "nullable": true
         "assignedAt":
           "type": "string"
@@ -1452,7 +1559,10 @@
         - "identity"
         - "scopes"
         - "capabilities"
+        - "canReport"
       "properties":
+        "canReport":
+          "type": "boolean"
         "identity":
           "type": "object"
           "properties":
@@ -1498,10 +1608,35 @@
     "Room":
       "type": "object"
       "properties":
+        "buildingCode":
+          "type": "string"
+          "enum": ["JA", "JB"]
         "roomCode":
           "type": "string"
         "name":
           "type": "string"
+    "FaultAdvisory":
+      "type": "object"
+      "required": ["roomCode", "faultSummary", "reportedAt"]
+      "properties":
+        "roomCode": { "type": "string" }
+        "faultSummary": { "type": "string" }
+        "reportedAt": { "type": "string", "format": "date-time" }
+    "FaultReportPage":
+      "type": "object"
+      "required": ["events", "nextCursor"]
+      "properties":
+        "events":
+          "type": "array"
+          "items":
+            "type": "object"
+            "required": ["eventId", "roomCode", "faultSummary", "occurredAt"]
+            "properties":
+              "eventId": { "type": "string", "example": "M3:REPORT:42" }
+              "roomCode": { "type": "string" }
+              "faultSummary": { "type": "string" }
+              "occurredAt": { "type": "string", "format": "date-time" }
+        "nextCursor": { "type": "integer", "format": "int64" }
     "Csrf":
       "type": "object"
       "required":

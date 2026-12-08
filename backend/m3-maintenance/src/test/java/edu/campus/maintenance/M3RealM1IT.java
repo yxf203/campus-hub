@@ -56,12 +56,12 @@ class M3RealM1IT {
     @BeforeEach void setup() {
         var source = new DriverManagerDataSource(TestDatabase.URL, "campus_m3", TestDatabase.PASSWORD);
         db = new JdbcTemplate(source); tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-        orders = new WorkOrderService(db, new AccessPolicy(db), Clock.systemUTC(), Duration.ofHours(8));
+        orders = new WorkOrderService(db, new AccessPolicy(db), Clock.systemUTC(), new FaultAdvisories(db), JSON, Duration.ofHours(8), Duration.ofHours(24));
         var client = new M1ResourceClient("http://127.0.0.1:" + port, TOKEN, Duration.ofSeconds(3), JSON);
         worker = new ResourceSyncWorker(db, tx, orders, client, 5, Duration.ofHours(24));
     }
     @Test void actualM1KeepsSecondWorkOrderBlockedWhenFirstIsRestored() {
-        String room = "M3-REAL-" + UUID.randomUUID().toString().substring(0, 8);
+        String room = "JA-REAL-" + UUID.randomUUID().toString().substring(0, 8);
         TestDatabase.ADMIN.update("INSERT INTO m1_room(room_code,name) VALUES (?, '真实HTTP测试合成房间')", room);
         TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('real-dispatcher','DISPATCHER',?),('real-tech','TECHNICIAN',?)", room, room);
         var reporter = new Actor(101, "real-reporter", "合成报修人", null);
@@ -91,13 +91,62 @@ class M3RealM1IT {
         assertEquals("CANCELLED_EXTERNAL", TestDatabase.ADMIN.queryForObject("SELECT status FROM m1_booking WHERE room_code=?", String.class, room));
         assertEquals("ACTIVE", TestDatabase.ADMIN.queryForObject("SELECT state FROM m1_occupancy_block WHERE source='M3' AND source_id=?", String.class, second.id().toString()));
     }
+    @Test void newUrgentRepairLeavesActualM1BookingAndIndependentRestrictionUntouched() {
+        String room = "JB-REAL-" + UUID.randomUUID().toString().substring(0, 8);
+        String seat = room + "-01";
+        var reporter = new Actor(201, "real-reporter", "合成报修人", null);
+        var dispatcher = new Actor(202, "real-dispatcher", "合成派单员", null);
+        var tech = new Actor(203, "real-tech", "合成维修员", null);
+        TestDatabase.ADMIN.update("INSERT INTO m1_room(room_code,name) VALUES (?, '增量合成房间')", room);
+        TestDatabase.ADMIN.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES (?,?,'NONE')", seat, room);
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('real-dispatcher','DISPATCHER',?),('real-tech','TECHNICIAN',?)", room, room);
+        OffsetDateTime starts = OffsetDateTime.now(ZoneOffset.UTC).plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m1_booking(user_id,username,display_name,room_code,seat_code,starts_at,ends_at,status)
+            VALUES (999,'synthetic-booker','合成预约人',?,?,?,?,'RESERVED')
+            """, room, seat, starts, starts.plusHours(1));
+        createAndStart(room, reporter, dispatcher, tech);
+        var order = tx.execute(s -> orders.report(new WorkOrderService.Report(room, "窗边漏水", "合成描述"), "hint", reporter));
+        tx.execute(s -> orders.assign(order.id(), new WorkOrderService.Assignment(1, "URGENT", "INTERNAL", tech.username(), null), dispatcher));
+        tx.execute(s -> orders.start(order.id(), new WorkOrderService.Change(2), tech));
+        assertEquals("IN_REPAIR", orders.get(order.id(), reporter).status());
+        assertEquals(0, worker.runBatch());
+        assertEquals(0L, db.queryForObject("SELECT count(*) FROM m3_resource_task WHERE work_order_id=?", Long.class, order.id()));
+        assertEquals(1L, active(room));
+        // Use a separate unblocked room to check that its existing seat booking remains valid.
+        String available = "JA-OPEN-" + UUID.randomUUID().toString().substring(0, 8);
+        String availableSeat = available + "-01";
+        TestDatabase.ADMIN.update("INSERT INTO m1_room(room_code,name) VALUES (?, '无独立限制')", available);
+        TestDatabase.ADMIN.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES (?,?,'NONE')", availableSeat, available);
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('real-dispatcher','DISPATCHER',?),('real-tech','TECHNICIAN',?)", available, available);
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m1_booking(user_id,username,display_name,room_code,seat_code,starts_at,ends_at,status)
+            VALUES (999,'synthetic-booker','合成预约人',?,?,?,?,'RESERVED')
+            """, available, availableSeat, starts.plusHours(2), starts.plusHours(3));
+        var open = tx.execute(s -> orders.report(new WorkOrderService.Report(available, "窗边漏水", "合成描述"), "hint-open", reporter));
+        tx.execute(s -> orders.assign(open.id(), new WorkOrderService.Assignment(1, "URGENT", "INTERNAL", tech.username(), null), dispatcher));
+        tx.execute(s -> orders.start(open.id(), new WorkOrderService.Change(2), tech));
+        assertEquals(0, worker.runBatch());
+        assertEquals(0L, active(available));
+        assertEquals("RESERVED", TestDatabase.ADMIN.queryForObject("SELECT status FROM m1_booking WHERE room_code=?", String.class, available));
+    }
+
     WorkOrder createAndStart(String room, Actor reporter, Actor dispatcher, Actor tech) {
-        String key = UUID.randomUUID().toString();
-        WorkOrder order = tx.execute(s -> orders.report(new WorkOrderService.Report(room, "真实HTTP合成故障", "无真实个人信息", "NORMAL"), key, reporter));
-        UUID id = order.id();
-        tx.execute(s -> orders.assign(id, new WorkOrderService.Assignment(1, tech.username()), dispatcher));
-        tx.execute(s -> orders.start(id, new WorkOrderService.Change(2), tech));
-        worker.runBatch(); WorkOrder result = orders.get(id, reporter); assertEquals("IN_REPAIR", result.status()); return result;
+        UUID id = UUID.randomUUID();
+        OffsetDateTime now = orders.now();
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m3_work_order(id,reporter_id,reporter_username,request_key,room_code,title,description,priority,
+              status,assigned_username,resource_version,block_starts_at,created_at,updated_at,version)
+            VALUES (?,?,?,?,?,'历史合成故障','仅用于测试','NORMAL','STARTING_REPAIR',?,1,?,?,?,3)
+            """, id, reporter.id(), reporter.username(), id.toString(), room, tech.username(), now, now, now);
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m3_resource_task(id,work_order_id,source_version,room_code,desired_state,starts_at,reason,state,available_at,created_at)
+            VALUES (?, ?, 1, ?, 'ACTIVE', ?, ?, 'PENDING', ?, ?)
+            """, UUID.randomUUID(), id, room, now, "工单 " + id + " 维修下架", now, now);
+        worker.runBatch();
+        WorkOrder result = orders.get(id, reporter);
+        assertEquals("IN_REPAIR", result.status());
+        return result;
     }
     long active(String room) { return TestDatabase.ADMIN.queryForObject("SELECT count(*) FROM m1_occupancy_block WHERE room_code=? AND state='ACTIVE'", Long.class, room); }
 }
