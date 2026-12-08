@@ -445,3 +445,9 @@ M1生产源码、现有接口、依赖及锁文件均未改；M1SecurityIntegrat
 - 数据库与依赖：追加 V011，未修改 V010 或更早脚本；仅 M3 自己的 POM 增加 `spring-boot-starter-mail`，未改父 POM、M1/identity 源码、原路由/客户端/样式/脚本/锁文件。V011 编号需在提交前与其他分支重新核对（后续已核对：2026-10-28 合入 main 时与 M2 的 V011 重号，本脚本改名为 V015，见下一段）。
 - 验证状态：首次远程 M3 工作流在 testCompile 阶段失败，原因是 `M3IntegrationTest.java:351/357` 将 UUID 查询结果声明为 String；已修正，并用 Prettier 修正两个前端文件。修复后本机实际执行：后端 surefire 37项、real-m1 failsafe 1项、前端 Vitest 31项、格式检查、主/M3生产构建和真实浏览器1项全部通过。V011 随 V001–V011 在嵌入式 PostgreSQL 18.3 上完整迁移并重复校验。上述为本机 Windows/JDK22/Maven 3.8.5 结果，尚未提交/推送后重跑远程 CI；真实 SMTP/邮箱、M2 真实通知调用、浏览器验收闭环和人工评审仍待完成。
 - 入口：`backend/m3-maintenance/README.md`、`docs/decisions/004-m3-member6-acceptance-escalation-notifications.md`、`docs/testing/m3-test-plan.md`、`docs/ai-worklog/m3-member6.md`。
+
+## C 组 M3 成员 5 · 2026-12-08 增量
+
+- 基线为 GitHub `main` 的 `5dd4dc6`。成员 5 完成报修选楼房、角色入口、定级与重派、外修代录、直接开工、故障摘要和报修事件接口。V016 只追加迁移。
+- 成员 6 从 [M3 README](../backend/m3-maintenance/README.md) 接新版验收、评分、关单与铃铛。M1/M2 使用同一文档中的故障摘要和报修事件契约。新单当前走到待派单人验收。
+- 本地场景及复现方式见 [增量测试记录](testing/m3-test-plan.md)。合入前确认迁移编号、成员 6 对接和 M1/M2 联合验收。提交、上传和 PR 由成员本人执行。

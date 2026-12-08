@@ -15,10 +15,15 @@ export interface WorkOrder {
   roomCode: string;
   title: string;
   description: string;
-  priority: "NORMAL" | "URGENT";
+  priority: Priority | null;
   status: WorkOrderStatus;
   version: number;
   assignedUsername: string | null;
+  assignmentType: AssignmentType | null;
+  externalProvider: string | null;
+  dispatcherId: number | null;
+  dispatcherUsername: string | null;
+  priorityDecidedAt: string | null;
   startDeadline: string | null;
   repairDeadline: string | null;
   submittedAt: string | null;
@@ -34,6 +39,7 @@ export interface WorkOrder {
 }
 export interface Access {
   identity: { id: number; username: string; displayName: string };
+  canReport: boolean;
   scopes: { role: "DISPATCHER" | "TECHNICIAN" | "MANAGER"; roomCode: string }[];
   capabilities: {
     acceptance: boolean;
@@ -41,11 +47,23 @@ export interface Access {
     notifications: boolean;
   };
 }
+export type BuildingCode = "JA" | "JB";
+export type Priority = "NORMAL" | "URGENT";
+export type AssignmentType = "INTERNAL" | "EXTERNAL";
+
+export interface Room {
+  roomCode: string;
+  name: string;
+  buildingCode: BuildingCode;
+}
+export interface Assignees {
+  technicians: string[];
+  externalCoordinators: string[];
+}
 export interface ReportInput {
   roomCode: string;
   title: string;
   description: string;
-  priority: "NORMAL" | "URGENT";
 }
 export interface Detail {
   order: WorkOrder;

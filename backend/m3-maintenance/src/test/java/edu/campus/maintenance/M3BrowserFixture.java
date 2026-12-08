@@ -16,13 +16,13 @@ public final class M3BrowserFixture {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> children.forEach(Process::destroy)));
         var db = TestDatabase.ADMIN;
         String hash = new BCryptPasswordEncoder(12).encode(password);
-        for (String user : List.of("m3-student", "m3-dispatcher", "m3-tech")) {
+        for (String user : List.of("m3-student", "m3-dispatcher", "m3-tech", "m3-manager")) {
             Long id = db.queryForObject("INSERT INTO iam_user(username,password_hash,display_name,department_code) VALUES (?,?,?,'CS') RETURNING id", Long.class, user, hash, "合成测试 " + user);
             db.update("INSERT INTO iam_user_role(user_id,role_code) VALUES (?,'MEMBER')", id);
         }
-        db.update("INSERT INTO m1_room(room_code,name,department_code) VALUES ('M3-E2E-ROOM','报修浏览器测试房间','CS')");
-        db.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES ('M3-E2E-SEAT','M3-E2E-ROOM','NONE')");
-        db.update("INSERT INTO m3_staff_scope VALUES ('m3-dispatcher','DISPATCHER','M3-E2E-ROOM'),('m3-tech','TECHNICIAN','M3-E2E-ROOM')");
+        db.update("INSERT INTO m1_room(room_code,name,department_code) VALUES ('JA101','A教学楼测试房间','CS'),('JB101','智华楼测试房间','CS')");
+        db.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES ('M3-E2E-SEAT','JA101','NONE')");
+        db.update("INSERT INTO m3_staff_scope VALUES ('m3-dispatcher','DISPATCHER','JA101'),('m3-tech','TECHNICIAN','JA101'),('m3-manager','MANAGER','JA101')");
         Path root = Path.of("../..").toAbsolutePath().normalize();
         Path logs = Path.of("target/m3-browser"); Files.createDirectories(logs);
         var common = new HashMap<String, String>();

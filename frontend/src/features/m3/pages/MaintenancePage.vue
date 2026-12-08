@@ -2,16 +2,41 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import { errorMessage } from "../../../shared/api/client";
 import * as api from "../api";
-import { actions, reportAttempt, statusText } from "../policy";
+import { actions, orderStatus, reportAttempt } from "../policy";
 import type { ReportAttempt } from "../policy";
-import type { Access, Detail, ReportInput, WorkOrder } from "../types";
+import type {
+  Access,
+  Assignees,
+  AssignmentType,
+  BuildingCode,
+  Detail,
+  Priority,
+  ReportInput,
+  Room,
+  WorkOrder,
+} from "../types";
 
 const access = ref<Access | null>(null);
-const rooms = ref<{ roomCode: string; name: string }[]>([]);
+const rooms = ref<Room[]>([]);
+const building = ref<BuildingCode | "">("");
+const visibleRooms = computed(() =>
+  rooms.value.filter((room) => room.buildingCode === building.value),
+);
+const awaitingMyAcceptance = ref(false);
+const staff = computed(() => Boolean(access.value?.scopes.length));
 const orders = ref<WorkOrder[]>([]);
 const detail = ref<Detail | null>(null);
-const technicians = ref<string[]>([]);
-const technician = ref("");
+const assignees = ref<Assignees | null>(null);
+const assignmentType = ref<AssignmentType>("INTERNAL");
+const assignedUsername = ref("");
+const externalProvider = ref("");
+const priority = ref<Priority | "">("");
+const availableAssignees = computed(
+  () =>
+    (assignmentType.value === "EXTERNAL"
+      ? assignees.value?.externalCoordinators
+      : assignees.value?.technicians) ?? [],
+);
 const note = ref("");
 const acceptance = reactive<{ rating: number; evaluation: string }>({
   rating: 5,
@@ -30,7 +55,6 @@ const form = reactive<ReportInput>({
   roomCode: "",
   title: "",
   description: "",
-  priority: "NORMAL",
 });
 const allowed = computed(() =>
   access.value && detail.value
@@ -62,10 +86,10 @@ async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const [me, roomList, list] = await Promise.all([
-      api.getAccess(),
-      api.getRooms(),
-      api.getOrders(offset.value),
+    const me = await api.getAccess();
+    const [roomList, list] = await Promise.all([
+      me.canReport ? api.getRooms() : Promise.resolve([]),
+      api.getOrders(offset.value, awaitingMyAcceptance.value),
     ]);
     access.value = me;
     rooms.value = roomList;
@@ -76,21 +100,51 @@ async function load() {
     loading.value = false;
   }
 }
+async function filterOrders() {
+  offset.value = 0;
+  selection++;
+  detail.value = null;
+  await load();
+}
+function saveAssignment() {
+  return operate("assign", {
+    priority: priority.value,
+    assignmentType: assignmentType.value,
+    assignedUsername: assignedUsername.value,
+    externalProvider:
+      assignmentType.value === "EXTERNAL"
+        ? externalProvider.value.trim()
+        : null,
+  });
+}
 async function selectOrder(id: string) {
   const sequence = ++selection;
   error.value = "";
+  detail.value = null;
   try {
     const result = await api.getDetail(id);
     if (sequence !== selection) return;
     detail.value = result;
-    technicians.value = [];
-    technician.value = result.order.assignedUsername ?? "";
+    assignees.value = null;
+    assignedUsername.value = result.order.assignedUsername ?? "";
+    assignmentType.value = result.order.assignmentType ?? "INTERNAL";
+    externalProvider.value = result.order.externalProvider ?? "";
+    priority.value = result.order.priority ?? "";
     note.value = "";
     acceptance.rating = result.order.rating ?? 5;
     acceptance.evaluation = "";
     if (access.value && actions(access.value, result.order).assign) {
-      const names = await api.getTechnicians(result.order.roomCode);
-      if (sequence === selection) technicians.value = names;
+      const candidates = await api.getAssignees(result.order.roomCode);
+      if (sequence === selection) {
+        assignees.value = candidates;
+        if (
+          !availableAssignees.value.includes(assignedUsername.value) &&
+          !candidates.technicians.length &&
+          candidates.externalCoordinators.length
+        ) {
+          assignmentType.value = "EXTERNAL";
+        }
+      }
     }
   } catch (e) {
     if (sequence === selection) error.value = errorMessage(e);
@@ -133,7 +187,10 @@ async function operate(
   const id = detail.value.order.id;
   try {
     await api.change(detail.value.order, action, extra);
-    orders.value = await api.getOrders(offset.value);
+    orders.value = await api.getOrders(
+      offset.value,
+      awaitingMyAcceptance.value,
+    );
     await selectOrder(id);
     notice.value = "操作已保存";
   } catch (e) {
@@ -163,7 +220,10 @@ async function decide(passed: boolean) {
       rating: passed ? acceptance.rating : null,
       evaluation: evaluation || null,
     });
-    orders.value = await api.getOrders(offset.value);
+    orders.value = await api.getOrders(
+      offset.value,
+      awaitingMyAcceptance.value,
+    );
     await selectOrder(id);
     notice.value = passed ? "验收已通过，等待解除维修限制" : "已退回维修";
   } catch (e) {
@@ -186,7 +246,10 @@ onMounted(async () => {
     try {
       const result = await api.getDetail(id);
       if (sequence === selection) detail.value = result;
-      orders.value = await api.getOrders(offset.value);
+      orders.value = await api.getOrders(
+        offset.value,
+        awaitingMyAcceptance.value,
+      );
     } catch (e) {
       error.value = errorMessage(e);
     } finally {
@@ -205,7 +268,6 @@ onUnmounted(() => {
     <div class="heading">
       <div>
         <h1 id="maintenance-title">物业报修</h1>
-        <p class="muted">提交校园设施故障，查看派单与维修进度。</p>
       </div>
       <RouterLink to="/app">返回工作区</RouterLink>
     </div>
@@ -214,30 +276,50 @@ onUnmounted(() => {
     <p v-if="loading" role="status">正在加载工单…</p>
     <button v-if="!access && !loading" @click="load">重新加载</button>
     <template v-if="access">
-      <div class="columns">
-        <section class="panel" aria-labelledby="report-title">
+      <div :class="{ columns: access.canReport }">
+        <section
+          v-if="access.canReport"
+          class="panel"
+          aria-labelledby="report-title"
+        >
           <h2 id="report-title">提交报修</h2>
           <form @submit.prevent="submitReport">
+            <label for="m3-building">教学楼</label>
+            <select
+              id="m3-building"
+              v-model="building"
+              required
+              :disabled="busy"
+              @change="form.roomCode = ''"
+            >
+              <option disabled value="">请选择教学楼</option>
+              <option value="JA">A教学楼（JA）</option>
+              <option value="JB">智华楼（JB）</option>
+            </select>
             <label for="m3-room">房间</label>
             <select
               id="m3-room"
               v-model="form.roomCode"
               required
-              :disabled="busy"
+              :disabled="busy || !visibleRooms.length"
             >
               <option disabled value="">请选择房间</option>
               <option
-                v-for="room in rooms"
+                v-for="room in visibleRooms"
                 :key="room.roomCode"
                 :value="room.roomCode"
               >
                 {{ room.name }}（{{ room.roomCode }}）
               </option>
             </select>
-            <p v-if="!rooms.length" class="muted">
-              暂无可报修的房间，请联系管理员。
+            <p
+              v-if="building && !visibleRooms.length"
+              class="muted"
+              role="status"
+            >
+              这栋楼暂无可报修的房间。
             </p>
-            <label for="m3-title">故障标题</label>
+            <label for="m3-title">故障标题（预约用户可见）</label>
             <input
               id="m3-title"
               v-model="form.title"
@@ -256,27 +338,31 @@ onUnmounted(() => {
               :disabled="busy"
               placeholder="请说明位置、现象与影响，避免填写无关个人信息。"
             />
-            <label for="m3-priority">紧急程度</label>
-            <select id="m3-priority" v-model="form.priority" :disabled="busy">
-              <option value="NORMAL">普通</option>
-              <option value="URGENT">紧急</option>
-            </select>
             <el-button
               type="primary"
               native-type="submit"
               :loading="busy"
-              :disabled="!rooms.length"
+              :disabled="!form.roomCode"
               >提交报修</el-button
             >
           </form>
         </section>
         <section class="panel" aria-labelledby="orders-title">
           <div class="heading">
-            <h2 id="orders-title">工单列表</h2>
+            <h2 id="orders-title">{{ staff ? "工单列表" : "我的报修" }}</h2>
             <el-button :disabled="busy || loading" @click="load"
               >刷新列表</el-button
             >
           </div>
+          <label v-if="staff && access.scopes.length" class="list-filter">
+            <input
+              v-model="awaitingMyAcceptance"
+              type="checkbox"
+              :disabled="busy || loading"
+              @change="filterOrders"
+            />
+            我派出且待验收
+          </label>
           <p v-if="!orders.length" class="muted">当前没有可查看的工单。</p>
           <ul class="orders">
             <li v-for="order in orders" :key="order.id">
@@ -287,7 +373,7 @@ onUnmounted(() => {
                 @click="selectOrder(order.id)"
               >
                 <strong>{{ order.title }}</strong
-                ><span>{{ statusText[order.status] }}</span>
+                ><span>{{ orderStatus(order) }}</span>
                 <small
                   >{{ order.roomCode }} · {{ time(order.createdAt) }}</small
                 >
@@ -321,14 +407,37 @@ onUnmounted(() => {
         <p class="description">{{ detail.order.description }}</p>
         <dl>
           <dt>状态</dt>
-          <dd>{{ statusText[detail.order.status] }}</dd>
+          <dd>{{ orderStatus(detail.order) }}</dd>
           <dt>房间 / 紧急程度</dt>
           <dd>
             {{ detail.order.roomCode }} /
-            {{ detail.order.priority === "URGENT" ? "紧急" : "普通" }}
+            {{
+              detail.order.priority
+                ? detail.order.priority === "URGENT"
+                  ? "紧急"
+                  : "普通"
+                : "待定级"
+            }}
           </dd>
-          <dt>维修人员</dt>
-          <dd>{{ detail.order.assignedUsername ?? "待分配" }}</dd>
+          <template v-if="detail.order.dispatcherUsername">
+            <dt>派单定级</dt>
+            <dd>
+              {{ detail.order.dispatcherUsername }} ·
+              {{ time(detail.order.priorityDecidedAt) }}
+            </dd>
+          </template>
+          <dt>承修方</dt>
+          <dd>
+            {{
+              detail.order.externalProvider ??
+              detail.order.assignedUsername ??
+              "待分配"
+            }}
+          </dd>
+          <template v-if="detail.order.assignmentType === 'EXTERNAL'">
+            <dt>校内经办人</dt>
+            <dd>{{ detail.order.assignedUsername }}</dd>
+          </template>
           <dt>开始维修截止</dt>
           <dd>{{ time(detail.order.startDeadline) }}</dd>
           <dt>提交验收截止</dt>
@@ -363,36 +472,73 @@ onUnmounted(() => {
           {{
             allowed.accept
               ? "维修记录已提交，请确认处理结果并完成验收评价。"
-              : "维修记录已提交，等待报修人验收。"
+              : detail.order.dispatcherId
+                ? "维修记录已提交，待派单人验收。"
+                : "维修记录已提交，等待报修人验收。"
           }}
         </p>
         <form
-          v-if="allowed.assign"
-          @submit.prevent="
-            operate('assign', { technicianUsername: technician })
-          "
+          v-if="allowed.assign && assignees"
+          @submit.prevent="saveAssignment"
         >
-          <label for="m3-technician">指派维修人员</label
-          ><select
-            id="m3-technician"
-            v-model="technician"
-            required
+          <label for="m3-priority">紧急程度</label>
+          <select id="m3-priority" v-model="priority" required :disabled="busy">
+            <option disabled value="">请选择紧急程度</option>
+            <option value="NORMAL">普通</option>
+            <option value="URGENT">紧急</option>
+          </select>
+          <label for="m3-assignment-type">承修类型</label>
+          <select
+            id="m3-assignment-type"
+            v-model="assignmentType"
             :disabled="busy"
+            @change="assignedUsername = ''"
+          >
+            <option value="INTERNAL">校内维修员</option>
+            <option value="EXTERNAL">校外人员</option>
+          </select>
+          <template v-if="assignmentType === 'EXTERNAL'">
+            <label for="m3-provider">实际外修人员或承修单位</label>
+            <input
+              id="m3-provider"
+              v-model="externalProvider"
+              required
+              maxlength="200"
+              :disabled="busy"
+            />
+          </template>
+          <label for="m3-assignee">{{
+            assignmentType === "EXTERNAL" ? "校内经办人" : "指派维修人员"
+          }}</label>
+          <select
+            id="m3-assignee"
+            v-model="assignedUsername"
+            required
+            :disabled="busy || !availableAssignees.length"
           >
             <option disabled value="">请选择</option>
-            <option v-for="name in technicians" :key="name" :value="name">
+            <option
+              v-for="name in availableAssignees"
+              :key="name"
+              :value="name"
+            >
               {{ name }}
             </option>
           </select>
-          <p v-if="!technicians.length" class="muted">
-            暂无具备该房间维修权限的人员，请联系管理员配置。
+          <p v-if="!availableAssignees.length" class="muted">
+            该房间暂无对应人员授权。
           </p>
           <el-button
             native-type="submit"
             :loading="busy"
-            :disabled="!technicians.includes(technician)"
-            >保存派单</el-button
+            :disabled="
+              !availableAssignees.includes(assignedUsername) ||
+              !priority ||
+              (assignmentType === 'EXTERNAL' && !externalProvider.trim())
+            "
           >
+            保存派单
+          </el-button>
         </form>
         <form
           v-if="allowed.note"
@@ -552,6 +698,15 @@ textarea {
 }
 textarea {
   resize: vertical;
+}
+.list-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.list-filter input {
+  width: auto;
+  min-height: auto;
 }
 button:focus-visible,
 input:focus-visible,

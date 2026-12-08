@@ -28,12 +28,19 @@ public class WorkOrderController {
         return Map.of("headerName", "X-M3-CSRF", "token", csrf.issue((String) req.getAttribute("m3Session")));
     }
     @GetMapping("/me") public Map<String, Object> me(@AuthenticationPrincipal Actor actor) {
-        return Map.of("identity", actor, "scopes", access.scopes(actor), "capabilities", Map.of("acceptance", true, "escalation", true, "notifications", true));
+        return Map.of("identity", actor, "scopes", access.scopes(actor), "canReport", access.mayReport(actor), "capabilities", Map.of("acceptance", true, "escalation", true, "notifications", true));
     }
-    @GetMapping("/rooms") public List<Map<String, Object>> rooms(@AuthenticationPrincipal Actor actor) { return orders.rooms(actor); }
+    @GetMapping("/rooms") public List<WorkOrderService.Room> rooms(@AuthenticationPrincipal Actor actor) { return orders.rooms(actor); }
     @GetMapping("/technicians") public List<String> technicians(@RequestParam String roomCode, @AuthenticationPrincipal Actor actor) { return orders.technicians(roomCode, actor); }
+    @GetMapping("/assignees")
+    public WorkOrderService.Assignees assignees(@RequestParam String roomCode, @AuthenticationPrincipal Actor actor) {
+        return orders.assignees(roomCode, actor);
+    }
     @GetMapping("/work-orders") public List<WorkOrder> list(@AuthenticationPrincipal Actor actor,
-        @RequestParam(defaultValue="50") int limit, @RequestParam(defaultValue="0") int offset) { return orders.list(actor, limit, offset); }
+        @RequestParam(defaultValue="50") int limit, @RequestParam(defaultValue="0") int offset,
+        @RequestParam(defaultValue="false") boolean awaitingMyAcceptance) {
+        return orders.list(actor, limit, offset, awaitingMyAcceptance);
+    }
     @PostMapping("/work-orders") public WorkOrder report(@Valid @RequestBody WorkOrderService.Report input,
         @RequestHeader("Idempotency-Key") String key, @AuthenticationPrincipal Actor actor) { return orders.report(input, key, actor); }
     @GetMapping("/work-orders/{id}") public WorkOrderService.Detail detail(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) { return orders.detail(id, actor); }
@@ -51,6 +58,12 @@ public class WorkOrderController {
     @PostMapping("/work-orders/{id}/acceptance") public WorkOrder accept(@PathVariable UUID id,
         @Valid @RequestBody AcceptanceService.Decision input, @AuthenticationPrincipal Actor actor) {
         WorkOrder order = orders.get(id, actor);
+        if (order.dispatcherId() != null) {
+            if (actor.id() != order.dispatcherId() || !access.dispatcher(actor, order.roomCode())) {
+                throw ApiException.forbidden();
+            }
+            throw ApiException.conflict("本工单等待派单人验收");
+        }
         if (order.reporterId() != actor.id()) throw ApiException.forbidden();
         return acceptance.acceptAndEvaluate(id, input, actor);
     }

@@ -15,7 +15,6 @@ describe("M3 HTTP mutations", () => {
       roomCode: "TEST",
       title: "合成故障",
       description: "测试",
-      priority: "NORMAL" as const,
     };
     await report(input, "stable-key");
     expect(client.get).toHaveBeenCalledWith("/m3/csrf");
@@ -38,7 +37,6 @@ describe("M3 HTTP mutations", () => {
         roomCode: "TEST",
         title: "故障",
         description: "测试",
-        priority: "NORMAL",
       },
       "same-key",
     );
@@ -57,7 +55,6 @@ describe("M3 HTTP mutations", () => {
           roomCode: "TEST",
           title: "故障",
           description: "测试",
-          priority: "NORMAL",
         },
         "same-key",
       ),
