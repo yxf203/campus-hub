@@ -86,7 +86,7 @@ public class WorkOrderService {
             WHERE (w.status IN ('REPORTED','ASSIGNED') AND EXISTS (
                      SELECT 1 FROM m3_staff_scope s WHERE s.username=? AND s.room_code IN (w.room_code,'*')))
                OR (w.status='WAITING_ACCEPTANCE' AND w.dispatcher_id=?)
-               OR (w.status IN ('ASSIGNED','IN_REPAIR') AND w.assigned_username=? AND EXISTS (
+               OR (w.status IN ('ASSIGNED','STARTING_REPAIR','IN_REPAIR') AND w.assigned_username=? AND EXISTS (
                      SELECT 1 FROM m3_staff_scope s WHERE s.username=? AND s.room_code IN (w.room_code,'*')
                        AND s.role IN ('TECHNICIAN','MANAGER')))
             """, Long.class, actor.username(), actor.id(), actor.username(), actor.username());

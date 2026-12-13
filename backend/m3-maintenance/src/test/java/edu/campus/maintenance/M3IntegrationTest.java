@@ -427,6 +427,10 @@ class M3IntegrationTest {
         action(id, "acceptance", "dispatcher", Map.of("expectedVersion", 5, "passed", true));
         assertEquals(0, node(get("/todos/summary", "dispatcher")).path("todoCount").asInt());
     }
+    @Test void todoSummaryKeepsAStartingRepairVisibleToTheAssignee() throws Exception {
+        starting();
+        assertEquals(1, node(get("/todos/summary", "tech")).path("todoCount").asInt());
+    }
     @Test void startOverdueEscalationIsRecordedOnceAndNeverAutoAccepts() throws Exception {        String id = report("escalate-start").path("id").asText(); assigned(id, 1);
         clock.advance(Duration.ofHours(8));
         assertEquals(1, escalation.escalateOverdue(clock.instant()));
