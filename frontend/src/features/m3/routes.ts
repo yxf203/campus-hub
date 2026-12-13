@@ -11,4 +11,14 @@ export const m3Routes: RouteRecordRaw[] = [
       title: "物业报修",
     },
   },
+  {
+    // Public-inbox deep link: the page re-checks the current identity and room scope on load.
+    path: "m3/orders/:id",
+    component: () => import("./pages/MaintenancePage.vue"),
+    meta: {
+      requiresAuth: true,
+      permission: "workspace:read",
+      title: "物业报修",
+    },
+  },
 ];

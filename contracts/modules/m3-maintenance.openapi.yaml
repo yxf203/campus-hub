@@ -2,7 +2,7 @@
 "info":
   "title": "Campus M3 Maintenance — member 5"
   "version": "0.1.0"
-  "description": "Member 5 December increment and retained historical operations. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. New repair starts do not create M1 restrictions. The old reporter acceptance endpoint is available only for orders without a recorded dispatcher. Member 6 will connect dispatcher acceptance and separate rating. Escalation records SLA breaches without auto-accepting. Notification intents from M1/M2 use independent service bearers and trusted M3 contacts; 202 means persisted, not delivered."
+  "description": "Member 5 December increment and retained historical operations; member 6 dispatcher acceptance, separate rating and public-inbox delivery. Identity is verified via live /auth/me; M3 never reads sessions or writes M1 tables. Browser writes require SESSION, Origin and X-M3-CSRF. API timestamps include an offset; display uses Asia/Shanghai. Resource synchronization uses the existing M1 PUT /api/v1/m1/internal/occupancy-blocks/M3/{workOrderId}, sourceVersion and a per-source bearer. New repair starts do not create M1 restrictions. The dispatcher of the latest successful assignment accepts a submitted repair; the rating is a separate 1-5 operation by the same dispatcher after the pass and never blocks it. Orders without a recorded dispatcher keep the historical reporter acceptance. Escalation records SLA breaches without auto-accepting. Notification intents from M1/M2 use independent service bearers and trusted M3 contacts; 202 means persisted, not delivered. Work-order events also feed the public in-app inbox service (D) through m3_bell_notification and GET /api/v1/m3/todos/summary supplies the caller's open work-order count for the bell."
 "servers":
   - "url": "/"
 "paths":
@@ -948,7 +948,7 @@
                 "$ref": "#/components/schemas/Error"
   "/api/v1/m3/work-orders/{id}/acceptance":
     "post":
-      "summary": "Historical orders without a dispatcher only; a pass requests restoration, a rejection returns to IN_REPAIR"
+      "summary": "Dispatcher acceptance of a submitted repair; a pass requests restoration, a rejection returns to IN_REPAIR"
       "security":
         - "CampusSession": []
       "parameters":
@@ -984,7 +984,7 @@
               "schema":
                 "$ref": "#/components/schemas/WorkOrder"
         "400":
-          "description": "Missing rating on pass, missing reason on rejection, or invalid input"
+          "description": "Missing reason on rejection, a rating on a new-style acceptance, or invalid input"
           "content":
             "application/json":
               "schema":
@@ -996,7 +996,7 @@
               "schema":
                 "$ref": "#/components/schemas/Error"
         "403":
-          "description": "Not the reporter, or permission/CSRF denied"
+          "description": "Not the dispatching account (or the reporter for a historical order), or permission/CSRF denied"
           "content":
             "application/json":
               "schema":
@@ -1009,6 +1009,111 @@
                 "$ref": "#/components/schemas/Error"
         "409":
           "description": "Version or state conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/work-orders/{id}/rating":
+    "post":
+      "summary": "The dispatching account rates the repair 1-5 after a trusted acceptance pass"
+      "description": "Requires the same dispatcher, a persisted pass and a non-rejected order. Replaying the same value returns the order unchanged; another value is a 409. A rating never changes the acceptance result, the fault advisory or the delivered messages."
+      "security":
+        - "CampusSession": []
+      "parameters":
+        - "name": "id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        - "name": "X-M3-CSRF"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "GET /api/v1/m3/csrf obtains a 15-minute HMAC bound to the live SESSION."
+        - "name": "Origin"
+          "in": "header"
+          "required": true
+          "schema":
+            "type": "string"
+          "description": "Must exactly match M3_PUBLIC_ORIGIN."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/Rating"
+      "responses":
+        "200":
+          "description": "Rating saved, or an identical replay returned unchanged."
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WorkOrder"
+        "400":
+          "description": "Rating outside 1-5 or invalid input"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "description": "Login required"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "403":
+          "description": "Not the dispatching account, or permission/CSRF denied"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "404":
+          "description": "Not found or invisible"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "409":
+          "description": "No trusted pass yet, version conflict, or a different rating already exists"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+        "503":
+          "description": "Identity or storage unavailable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/Error"
+  "/api/v1/m3/todos/summary":
+    "get":
+      "summary": "Work orders that still need the caller: dispatch work in scope, my acceptance and my repair"
+      "description": "Counts open work only. The public bell keeps its red dot while this value is above zero even after every notice is read."
+      "security":
+        - "CampusSession": []
+      "responses":
+        "200":
+          "description": "Current open work-order count for this account"
+          "content":
+            "application/json":
+              "schema":
+                "type": "object"
+                "required": ["todoCount"]
+                "properties":
+                  "todoCount":
+                    "type": "integer"
+                    "format": "int64"
+                    "minimum": 0
+        "401":
+          "description": "Login required"
           "content":
             "application/json":
               "schema":
@@ -1302,12 +1407,27 @@
           "minimum": 1
           "maximum": 5
           "nullable": true
-          "description": "Required on pass; must be absent/null on rejection."
+          "description": "Historical reporter form only, where a pass still requires the score. On a dispatcher order any rating here is rejected: rate after the pass."
         "evaluation":
           "type": "string"
           "maxLength": 1000
           "nullable": true
           "description": "Optional on pass; required as the rejection reason on failure."
+    "Rating":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "expectedVersion"
+        - "rating"
+      "properties":
+        "expectedVersion":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "rating":
+          "type": "integer"
+          "minimum": 1
+          "maximum": 5
     "NotificationIntent":
       "type": "object"
       "additionalProperties": false
@@ -1480,6 +1600,15 @@
           "type": "integer"
           "minimum": 1
           "maximum": 5
+          "nullable": true
+        "ratingBy":
+          "type": "integer"
+          "format": "int64"
+          "nullable": true
+          "description": "Identity that submitted the separate rating; null until the dispatcher rates."
+        "ratedAt":
+          "type": "string"
+          "format": "date-time"
           "nullable": true
         "evaluation":
           "type": "string"

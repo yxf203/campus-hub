@@ -32,8 +32,10 @@ public class WorkOrderService {
     private final Duration repairWithin;
     private final FaultAdvisories faults;
     private final ObjectMapper json;
+    private final edu.campus.maintenance.notifications.BellNotifier bell;
     public WorkOrderService(JdbcTemplate db, AccessPolicy access, Clock clock,
         FaultAdvisories faults, ObjectMapper json,
+        edu.campus.maintenance.notifications.BellNotifier bell,
         @Value("${m3.start-within:8h}") Duration startWithin,
         @Value("${m3.repair-within:24h}") Duration repairWithin) {
         if (startWithin.isZero() || startWithin.isNegative() || repairWithin.isZero() || repairWithin.isNegative()) {
@@ -44,6 +46,7 @@ public class WorkOrderService {
         this.clock = clock;
         this.faults = faults;
         this.json = json;
+        this.bell = bell;
         this.startWithin = startWithin;
         this.repairWithin = repairWithin;
     }
@@ -71,6 +74,22 @@ public class WorkOrderService {
             ORDER BY w.created_at DESC, w.id LIMIT ? OFFSET ?
             """, WorkOrder::map, awaitingMyAcceptance, actor.id(), actor.username(), actor.id(),
             awaitingMyAcceptance, actor.id(), limit, offset);
+    }
+    /**
+     * Work orders that still need the caller: dispatch work in scope, dispatched-by-me acceptance,
+     * and my own repair or external-repair coordination. The bell counts this after read, so a read
+     * notice never hides an open task.
+     */
+    public long todoCount(Actor actor) {
+        return db.queryForObject("""
+            SELECT count(*) FROM m3_work_order w
+            WHERE (w.status IN ('REPORTED','ASSIGNED') AND EXISTS (
+                     SELECT 1 FROM m3_staff_scope s WHERE s.username=? AND s.room_code IN (w.room_code,'*')))
+               OR (w.status='WAITING_ACCEPTANCE' AND w.dispatcher_id=?)
+               OR (w.status IN ('ASSIGNED','IN_REPAIR') AND w.assigned_username=? AND EXISTS (
+                     SELECT 1 FROM m3_staff_scope s WHERE s.username=? AND s.room_code IN (w.room_code,'*')
+                       AND s.role IN ('TECHNICIAN','MANAGER')))
+            """, Long.class, actor.username(), actor.id(), actor.username(), actor.username());
     }
     @Transactional(readOnly=true)
     public Detail detail(UUID id, Actor actor) {
@@ -278,17 +297,23 @@ public class WorkOrderService {
     public void event(UUID id, String type, String actor, String detail) {
         event(id, type, actor, detail, Map.of());
     }
-    private void event(UUID id, String type, String actor, String detail, Map<String, Object> metadata) {
+    /**
+     * Persists the audit event and, in the same transaction, the public-inbox intents derived from it.
+     * The generated id is the stable notification event key used by member 6's D outbox.
+     */
+    public long event(UUID id, String type, String actor, String detail, Map<String, Object> metadata) {
         String payload;
         try {
             payload = json.writeValueAsString(metadata);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Could not serialize M3 event metadata", e);
         }
-        db.update("""
+        Long eventId = db.queryForObject("""
             INSERT INTO m3_work_order_event(work_order_id,event_type,actor_username,detail,created_at,metadata)
-            VALUES (?,?,?,?,?,?::jsonb)
-            """, id, type, actor, detail, now(), payload);
+            VALUES (?,?,?,?,?,?::jsonb) RETURNING id
+            """, Long.class, id, type, actor, detail, now(), payload);
+        bell.publish(eventId == null ? 0L : eventId, id, type, metadata);
+        return eventId == null ? 0L : eventId;
     }
     private void enqueue(UUID id, String room, long version, String state, OffsetDateTime starts) {
         String reason = "工单 " + id + (state.equals("ACTIVE") ? " 维修下架" : " 验收解除");

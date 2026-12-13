@@ -61,6 +61,7 @@ export const change = (
   );
 export interface AcceptanceDecision {
   passed: boolean;
+  /** Only the historical reporter form sends a rating; new orders rate afterwards. */
   rating: number | null;
   evaluation: string | null;
 }
@@ -69,3 +70,10 @@ export const accept = (order: WorkOrder, decision: AcceptanceDecision) =>
     ...decision,
     expectedVersion: order.version,
   });
+export const rate = (order: WorkOrder, rating: number) =>
+  write<WorkOrder>(`/m3/work-orders/${order.id}/rating`, {
+    rating,
+    expectedVersion: order.version,
+  });
+export const getTodoSummary = async () =>
+  (await api.get<{ todoCount: number }>("/m3/todos/summary")).data;

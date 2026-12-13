@@ -32,6 +32,8 @@ export interface WorkOrder {
   acceptedAt: string | null;
   acceptedBy: number | null;
   rating: number | null;
+  ratingBy: number | null;
+  ratedAt: string | null;
   evaluation: string | null;
   escalationLevel: number;
   createdAt: string;

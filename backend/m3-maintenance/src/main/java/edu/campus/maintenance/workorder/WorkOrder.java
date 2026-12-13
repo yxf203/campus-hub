@@ -9,7 +9,8 @@ public record WorkOrder(UUID id, long reporterId, String reporterUsername, Strin
     String title, String description, String priority, String status, long version, String assignedUsername,
     OffsetDateTime assignedAt, OffsetDateTime startDeadline, OffsetDateTime repairStartedAt,
     OffsetDateTime repairDeadline, String repairSummary, OffsetDateTime submittedAt,
-    boolean acceptancePassed, OffsetDateTime acceptedAt, Long acceptedBy, Integer rating, String evaluation,
+    boolean acceptancePassed, OffsetDateTime acceptedAt, Long acceptedBy, Integer rating, Long ratingBy,
+    OffsetDateTime ratedAt, String evaluation,
     int escalationLevel, long resourceVersion, OffsetDateTime blockStartsAt,
     OffsetDateTime createdAt, OffsetDateTime updatedAt, Long dispatcherId, String dispatcherUsername,
     OffsetDateTime priorityDecidedAt, String assignmentType, String externalProvider) {
@@ -20,7 +21,7 @@ public record WorkOrder(UUID id, long reporterId, String reporterUsername, Strin
             time(r, "start_deadline"), time(r, "repair_started_at"), time(r, "repair_deadline"),
             r.getString("repair_summary"), time(r, "submitted_at"), r.getBoolean("acceptance_passed"),
             time(r, "accepted_at"), (Long) r.getObject("accepted_by"), (Integer) r.getObject("rating", Integer.class),
-            r.getString("evaluation"), r.getInt("escalation_level"), r.getLong("resource_version"),
+            (Long) r.getObject("rating_by"), time(r, "rated_at"), r.getString("evaluation"), r.getInt("escalation_level"), r.getLong("resource_version"),
             time(r, "block_starts_at"), time(r, "created_at"), time(r, "updated_at"), (Long) r.getObject("dispatcher_id"),
             r.getString("dispatcher_username"), time(r, "priority_decided_at"),
             r.getString("assignment_type"), r.getString("external_provider"));

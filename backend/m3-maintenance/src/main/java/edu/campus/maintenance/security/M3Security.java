@@ -50,9 +50,12 @@ public class M3Security {
         private final M3Csrf csrf;
         private final ApiErrors errors;
         private final String origin;
+        private final edu.campus.maintenance.notifications.IdentityLink identityLinks;
         public RequestFilter(IdentityGateway identity, M3Csrf csrf, ApiErrors errors,
-            @Value("${m3.public-origin}") String origin) {
+            @Value("${m3.public-origin}") String origin,
+            edu.campus.maintenance.notifications.IdentityLink identityLinks) {
             this.identity = identity; this.csrf = csrf; this.errors = errors; this.origin = origin;
+            this.identityLinks = identityLinks;
         }
         @Override protected boolean shouldNotFilter(HttpServletRequest req) {
             String path = req.getRequestURI();
@@ -66,6 +69,8 @@ public class M3Security {
             try {
                 String session = session(req);
                 Actor actor = identity.authenticate(session);
+                // Trusted username -> identity id mapping for the public inbox; never read from IAM tables.
+                identityLinks.remember(actor);
                 if (!Set.of("GET", "HEAD", "OPTIONS").contains(req.getMethod())) {
                     if (!origin.equals(req.getHeader("Origin"))) throw new ApiException(403, "CSRF_ORIGIN_REJECTED", "请求来源无效");
                     if (!csrf.valid(session, req.getHeader("X-M3-CSRF"))) throw new ApiException(403, "M3_CSRF_INVALID", "请求验证已过期，请重试");

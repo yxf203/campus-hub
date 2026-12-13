@@ -6,9 +6,9 @@
 | T2 报修/查询/撤销     | 成员5                         | WorkOrderService、页面、V010、测试                            | identity `/auth/me`，M1房间只读字段                               |
 | T3 派单与维修         | 成员5                         | 派单/开始/记录/完工API与页面                                  | 管理员提前配置M3人员与房间授权                                    |
 | T4 M1写回与恢复       | 成员5                         | M1ResourceClient、ResourceSyncWorker、恢复函数                | 真实M1 PUT，双方配置独立M1_M3_TOKEN；恢复依赖T6                   |
-| T5 超时升级           | 成员6                         | EscalationService、V015升级表、定时入口、测试                 | 已实现；使用两个截止时间与同步停滞可见性；禁止自动验收            |
-| T6 验收评价           | 成员6                         | AcceptanceService、页面、测试                                 | 已实现；通过评分/驳回原因，保存验收与审计后同事务调用成员5恢复函数 |
-| T7 通知投递           | 成员6                         | NotificationDeliveryService、NotificationController、V015、SMTP适配器 | 已实现持久化去重、可信联系人、受限服务API、投递/重试；真实SMTP待验证 |
+| T5 超时升级           | 成员6                         | EscalationService、V015升级表、定时入口、测试                 | 已实现；使用两个截止时间与同步停滞可见性；禁止自动验收。2026-12-08 起升级同时写公共铃铛 |
+| T6 验收评价           | 成员6                         | AcceptanceService、页面、测试                                 | 已实现；保存验收与审计后同事务调用成员5恢复函数。2026-12-08 改为派单人验收，评分独立为 `POST /work-orders/{id}/rating` |
+| T7 通知投递           | 成员6                         | NotificationDeliveryService、NotificationController、V015、SMTP适配器 | 已实现持久化去重、可信联系人、受限服务API、投递/重试；真实SMTP待验证。2026-12-08 增加 D 站内出站表 V017、`todos/summary` 与工单深链 |
 | T8 测试/留痕/讨论     | 成员5起草，两人各自补实际证据 | 测试计划、真实结果、AI摘要、风险与Git说明                     | 人工复核、Review和远程CI仍待实际执行                              |
 
 ```mermaid

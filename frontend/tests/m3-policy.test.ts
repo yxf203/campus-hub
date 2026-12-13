@@ -17,6 +17,13 @@ const order = {
   repairSummary: null,
 } as WorkOrder;
 
+const dispatcherAccess: Access = {
+  ...access,
+  identity: { id: 2, username: "dispatcher", displayName: "合成派单人" },
+  scopes: [{ role: "DISPATCHER", roomCode: "TEST-ROOM" }],
+  capabilities: { acceptance: true, escalation: false, notifications: true },
+};
+
 describe("M3 actions", () => {
   it("lets a reporter cancel only before repair starts", () => {
     expect(actions(access, order).cancel).toBe(true);
@@ -67,27 +74,73 @@ describe("M3 actions", () => {
       }).start,
     ).toBe(false);
   });
-  it("requires the reporter and server capability to accept a submitted repair", () => {
+  it("lets only the dispatching account accept a new order", () => {
+    const waiting = {
+      ...order,
+      dispatcherId: 2,
+      dispatcherUsername: "dispatcher",
+      status: "WAITING_ACCEPTANCE" as const,
+    };
+    expect(actions(dispatcherAccess, waiting).accept).toBe(true);
+    // The reporter, the assigned technician and another dispatcher cannot accept.
+    expect(
+      actions(
+        {
+          ...access,
+          capabilities: { ...access.capabilities, acceptance: true },
+        },
+        waiting,
+      ).accept,
+    ).toBe(false);
+    expect(
+      actions(
+        {
+          ...dispatcherAccess,
+          identity: { id: 3, username: "tech", displayName: "合成维修员" },
+        },
+        waiting,
+      ).accept,
+    ).toBe(false);
+    expect(
+      actions(dispatcherAccess, { ...waiting, status: "IN_REPAIR" }).accept,
+    ).toBe(false);
+  });
+  it("keeps the historical reporter acceptance for orders without a dispatcher", () => {
     const reporter = {
       ...access,
       capabilities: { ...access.capabilities, acceptance: true },
     };
-    expect(
-      actions(reporter, { ...order, status: "WAITING_ACCEPTANCE" }).accept,
-    ).toBe(true);
-    expect(actions(reporter, { ...order, status: "IN_REPAIR" }).accept).toBe(
+    const waiting = {
+      ...order,
+      dispatcherId: null,
+      status: "WAITING_ACCEPTANCE" as const,
+    };
+    expect(actions(reporter, waiting).accept).toBe(true);
+    expect(actions(dispatcherAccess, waiting).accept).toBe(false);
+    expect(actions(reporter, { ...waiting, status: "IN_REPAIR" }).accept).toBe(
+      false,
+    );
+  });
+  it("offers the follow-up rating only to the dispatcher after a pass", () => {
+    const passed = {
+      ...order,
+      dispatcherId: 2,
+      status: "CLOSED" as const,
+      acceptancePassed: true,
+      rating: null,
+    };
+    expect(actions(dispatcherAccess, passed).rate).toBe(true);
+    expect(actions(dispatcherAccess, { ...passed, rating: 4 }).rate).toBe(
       false,
     );
     expect(
-      actions(reporter, {
-        ...order,
-        reporterId: 2,
-        status: "WAITING_ACCEPTANCE",
-      }).accept,
+      actions(dispatcherAccess, { ...passed, acceptancePassed: false }).rate,
     ).toBe(false);
     expect(
-      actions(access, { ...order, status: "WAITING_ACCEPTANCE" }).accept,
+      actions({ ...dispatcherAccess, identity: { ...access.identity } }, passed)
+        .rate,
     ).toBe(false);
+    expect(actions(access, passed).rate).toBe(false);
   });
   it("reuses the submission key after a failed response, changing it only for changed content", () => {
     const input = {

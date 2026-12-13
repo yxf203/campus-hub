@@ -70,7 +70,7 @@ async function refresh() {
       未读通知：{{ notices.unreadCount }} 条 · 待审批：{{
         notices.pendingCount
       }}
-      项
+      项 · 报修待办：{{ notices.m3TodoCount }} 项
     </p>
     <p v-if="notices.error" role="status" class="form-error">
       {{ notices.error }}

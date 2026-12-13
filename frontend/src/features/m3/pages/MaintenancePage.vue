@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { useRoute } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
 import * as api from "../api";
 import { actions, orderStatus, reportAttempt } from "../policy";
@@ -16,6 +17,7 @@ import type {
   WorkOrder,
 } from "../types";
 
+const route = useRoute();
 const access = ref<Access | null>(null);
 const rooms = ref<Room[]>([]);
 const building = ref<BuildingCode | "">("");
@@ -42,6 +44,7 @@ const acceptance = reactive<{ rating: number; evaluation: string }>({
   rating: 5,
   evaluation: "",
 });
+const ratingChoice = ref(4);
 const error = ref("");
 const notice = ref("");
 const loading = ref(true);
@@ -73,6 +76,11 @@ const needsSync = computed(
   () =>
     detail.value &&
     ["STARTING_REPAIR", "RESTORING"].includes(detail.value.order.status),
+);
+// Orders recorded before the dispatcher fields keep the historical reporter acceptance form,
+// including its combined rating. New orders accept first and rate afterwards.
+const legacyAcceptance = computed(
+  () => detail.value?.order.dispatcherId == null,
 );
 const time = (value: string | null) =>
   value
@@ -133,6 +141,7 @@ async function selectOrder(id: string) {
     note.value = "";
     acceptance.rating = result.order.rating ?? 5;
     acceptance.evaluation = "";
+    ratingChoice.value = result.order.rating ?? 4;
     if (access.value && actions(access.value, result.order).assign) {
       const candidates = await api.getAssignees(result.order.roomCode);
       if (sequence === selection) {
@@ -202,7 +211,8 @@ async function operate(
 async function decide(passed: boolean) {
   if (!detail.value || busy.value) return;
   const evaluation = acceptance.evaluation.trim();
-  if (passed && !acceptance.rating) {
+  const legacy = legacyAcceptance.value;
+  if (legacy && passed && !acceptance.rating) {
     error.value = "验收通过时请选择 1–5 分评分";
     return;
   }
@@ -217,7 +227,7 @@ async function decide(passed: boolean) {
   try {
     await api.accept(detail.value.order, {
       passed,
-      rating: passed ? acceptance.rating : null,
+      rating: legacy && passed ? acceptance.rating : null,
       evaluation: evaluation || null,
     });
     orders.value = await api.getOrders(
@@ -225,7 +235,27 @@ async function decide(passed: boolean) {
       awaitingMyAcceptance.value,
     );
     await selectOrder(id);
-    notice.value = passed ? "验收已通过，等待解除维修限制" : "已退回维修";
+    notice.value = passed
+      ? legacy
+        ? "验收已通过，等待解除维修限制"
+        : "验收已通过，可继续提交 1–5 分评分"
+      : "已退回维修";
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function submitRating() {
+  if (!detail.value || busy.value) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  const id = detail.value.order.id;
+  try {
+    await api.rate(detail.value.order, ratingChoice.value);
+    await selectOrder(id);
+    notice.value = "评分已保存";
   } catch (e) {
     error.value = errorMessage(e);
   } finally {
@@ -238,6 +268,11 @@ async function page(delta: number) {
 }
 onMounted(async () => {
   await load();
+  // A public-inbox notification links straight to its work order; access is re-checked by the API.
+  const linked = route.params.id;
+  if (typeof linked === "string" && /^[0-9a-f-]{36}$/i.test(linked)) {
+    await selectOrder(linked);
+  }
   poll = setInterval(async () => {
     if (!needsSync.value || !detail.value || busy.value || polling) return;
     polling = true;
@@ -559,27 +594,35 @@ onUnmounted(() => {
           >
         </form>
         <form v-if="allowed.accept" @submit.prevent="decide(true)">
-          <h3>验收评价</h3>
-          <label for="m3-rating">验收评分</label>
-          <select
-            id="m3-rating"
-            v-model.number="acceptance.rating"
-            :disabled="busy"
-          >
-            <option :value="5">5 分 · 非常满意</option>
-            <option :value="4">4 分 · 满意</option>
-            <option :value="3">3 分 · 一般</option>
-            <option :value="2">2 分 · 不满意</option>
-            <option :value="1">1 分 · 很不满意</option>
-          </select>
-          <label for="m3-evaluation">验收评价</label>
+          <h3>{{ legacyAcceptance ? "验收评价" : "验收" }}</h3>
+          <template v-if="legacyAcceptance">
+            <label for="m3-rating">验收评分</label>
+            <select
+              id="m3-rating"
+              v-model.number="acceptance.rating"
+              :disabled="busy"
+            >
+              <option :value="5">5 分 · 非常满意</option>
+              <option :value="4">4 分 · 满意</option>
+              <option :value="3">3 分 · 一般</option>
+              <option :value="2">2 分 · 不满意</option>
+              <option :value="1">1 分 · 很不满意</option>
+            </select>
+          </template>
+          <label for="m3-evaluation">{{
+            legacyAcceptance ? "验收评价" : "验收说明"
+          }}</label>
           <textarea
             id="m3-evaluation"
             v-model="acceptance.evaluation"
             maxlength="1000"
             rows="3"
             :disabled="busy"
-            placeholder="通过时可选填；不通过时请说明需要继续处理的问题。"
+            :placeholder="
+              legacyAcceptance
+                ? '通过时可选填；不通过时请说明需要继续处理的问题。'
+                : '通过时可选填；不通过时必须说明返修原因。评分在验收通过后单独提交。'
+            "
           />
           <div class="buttons">
             <el-button type="primary" native-type="submit" :loading="busy"
@@ -593,6 +636,25 @@ onUnmounted(() => {
               >验收不通过</el-button
             >
           </div>
+        </form>
+        <form v-if="allowed.rate" @submit.prevent="submitRating">
+          <h3>维修评分</h3>
+          <p class="muted">
+            验收已通过并生效；评分可以稍后在这个工单里补交，不会影响验收结果。
+          </p>
+          <label for="m3-repair-rating">评分（1–5 分）</label>
+          <select
+            id="m3-repair-rating"
+            v-model.number="ratingChoice"
+            :disabled="busy"
+          >
+            <option :value="5">5 分 · 非常满意</option>
+            <option :value="4">4 分 · 满意</option>
+            <option :value="3">3 分 · 一般</option>
+            <option :value="2">2 分 · 不满意</option>
+            <option :value="1">1 分 · 很不满意</option>
+          </select>
+          <el-button native-type="submit" :loading="busy">提交评分</el-button>
         </form>
         <div class="buttons">
           <el-button

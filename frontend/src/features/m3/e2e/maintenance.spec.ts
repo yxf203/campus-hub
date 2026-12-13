@@ -117,5 +117,28 @@ for (const mode of ["internal", "external"] as const) {
       path: `test-results/m3-${mode}-mobile.png`,
       fullPage: true,
     });
+
+    // Member 6 increment: the dispatcher accepts first and rates afterwards.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("button", { name: "退出登录" }).click();
+    await expect(page.getByLabel("账号", { exact: true })).toBeVisible();
+    await login("m3-dispatcher");
+    await page.getByRole("button", { name: title }).click();
+    await expect(page.locator(".details")).toContainText("待派单人验收");
+    await page.getByLabel("验收说明").fill("合成测试：到场试机，画面正常。");
+    await page.getByRole("button", { name: "验收通过", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "验收已通过" }),
+    ).toBeVisible();
+    await expect(page.locator(".details")).toContainText("已完成");
+    await expect(
+      page.getByRole("button", { name: "提交评分", exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("评分（1–5 分）").selectOption("4");
+    await page.getByRole("button", { name: "提交评分", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "评分已保存" }),
+    ).toBeVisible();
+    await expect(page.locator(".details")).toContainText("4 分");
   });
 }

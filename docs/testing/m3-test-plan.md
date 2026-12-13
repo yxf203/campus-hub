@@ -90,3 +90,29 @@
 本地 Mac 实际通过 M3 单元与数据库/HTTP 测试 42 项、独立真实 M1 测试 2 项、前端 Vitest 45 项、Chromium 2 项、前端格式及两个入口构建。命令和报告路径见 [模块 README](../../backend/m3-maintenance/README.md)。迁移与浏览器使用独立临时数据。
 
 待联合验收新版派单人验收和评分、铃铛待办、M1/M2 预约页面和预约人通知。关单底层逻辑用受信测试夹具验证；该测试不代表新版验收入口已经实现。GitHub Actions 结果以成员提交后实际运行为准。
+
+## 2026-12-08 成员 6 增量验证
+
+依据 [M3 增量与联合验收](../requirements/changes/m3-repair-and-booking.md)，成员6接入派单人验收、后补评分、公共铃铛事件与本人待办。新增用例写在同一 `M3IntegrationTest`，使用它自建的临时 PostgreSQL 18.3，不连接开发库。
+
+| 改动 | 质量方法与用例 |
+| --- | --- |
+| 派单人验收 | `dispatcherAcceptsFirstAndRatesLaterWithoutBlockingTheResult`：报修人、维修员、其他同房间派单人均 403；陈旧版本 409；新单携带评分 400；通过后直接 `CLOSED`（`resource_version=0`）且评分为空。 |
+| 后补评分 | 同一用例验证验收前评分 409、评分人写入 `rating_by`、同一分值重放不升版本、不同分值 409；`m3_notification` 与 `M3_ACCEPTANCE_PENDING` 各一条。 |
+| 驳回返修 | `rejectionNeedsAReasonAndKeepsTheSameDispatcherAndAssignee`：缺原因 400、带分驳回 400、回到 `IN_REPAIR`、派单人与经办人不变、`repair_deadline` 重置为驳回时间+24h、返修后重新提交再验收通过。 |
+| 公共铃铛事件 | `workOrderEventsReachThePublicInboxOncePerRecipientAndReplaySafely`：报修→派单→开工→完工各事件按接收人各发一次，重放不重复，`targetPath=/app/m3/orders/{id}`，接收人 ID 来自可信会话映射。`startOverdueEscalationIsRecordedOnceAndNeverAutoAccepts` 同时断言超时升级会写一条 `M3_ESCALATION_START_OVERDUE` 铃铛。 |
+| 投递可靠性 | `inboxDeliveryRetriesAnUnavailableServiceAndNeverClaimsSuccess`：D 返回 503 时状态 `RETRY` 且不写 `SENT`，恢复后同一行发送成功。`unresolvedRecipientStaysPendingUntilATrustedMappingExists`：没有映射时不编造 ID，保持 `PENDING`，管理员写入映射后补发。 |
+| 本人待办 | `todoSummaryCountsOnlyTheCallersOpenWork`：学生 0，派单范围内待派单 1，指派给本人 1，提交完工后维修员 0、派单 1，验收后 0。 |
+| 历史兼容 | `migrationUpgradesExistingV015OrdersWithoutInventingADispatcherOrLosingTheSource` 更新为 V015→V017 两步迁移；旧单不虚构派单人，仍走原报修人验收。 |
+| 契约 | `M3ContractTest` 覆盖新增 `rating` 与 `todos/summary` 操作，验收响应不再包含 501。 |
+| 前端 | `m3-policy` 覆盖派单人/报修人/维修员验收与后补评分条件，`m3-api` 覆盖独立评分请求与版本，`notifications` 覆盖 M3 待办合计、M3 不可用保留旧值与账号切换清理。M3 Chromium 用例扩展为“派单人验收通过→补 4 分”。 |
+
+实际执行记录（本机 Windows；JDK 21.0.13 + Maven 3.9.11 + Node 24.19 放在未提交的 `.tools`，Maven 仓库在未提交的 `.local/m2repo`；这些命令需要关闭本地文件沙箱，因为它禁止子进程管道）：
+
+- `mvn -f backend/m3-maintenance/pom.xml test`：**48 项全部通过**（`M3IntegrationTest` 44、`M3ContractTest` 2、`Member6BoundaryTest` 2），包含真实嵌入式 PostgreSQL 18.3 的 V001–V017 迁移与上述新增用例。
+- 前端 `npm test`（Vitest）：**49 项全部通过**，含新增的 `m3-policy` 7 项、`m3-api` 5 项、`notifications` 5 项。
+- `npm run format:check`、`npm run typecheck`、`npm run build`、`npm run build -- --config vite.m3.config.ts`：全部通过。
+- 首次执行后端测试时发现两处真实缺陷并已修正：`m3_bell_notification` 的唯一约束误写为 `(event_key, recipient_id, type)`，与代码的 `ON CONFLICT` 目标不一致；投递循环只延迟未解析收件人却从不重新解析。修正后 `M3IntegrationTest` 通过。
+- **未在本机执行**：`mvn -f backend/pom.xml package -DskipTests`（本机对 Maven Central 的依赖下载在 `spring-security-test:6.5.11` 上反复握手中断，属于网络问题）、`-Preal-m1 verify`（需要上一步产出的 M1 jar）、`node scripts/m3/browser-test.mjs`（需要 Chromium 与上述 jar）。这三项由 GitHub Actions 执行，本轮没有声称它们通过。
+
+未完成：真实 D 服务投递、真实 SMTP、真实跨服务登录与人工评审。铃铛合计 M3 待办需要 M3 服务在线，只有 M2 的环境会保留上次已知值而不是报错。

@@ -30,6 +30,13 @@ export function actions(access: Access, order: WorkOrder) {
     order.assignmentType === "EXTERNAL"
       ? assigned && scoped(["MANAGER"])
       : scoped(["MANAGER"]) || (assigned && scoped(["TECHNICIAN"]));
+  // New orders are accepted by the dispatcher of the latest successful assignment; orders without
+  // a recorded dispatcher keep the historical reporter acceptance.
+  const dispatcher = order.dispatcherId === access.identity.id;
+  const acceptor =
+    order.dispatcherId == null
+      ? order.reporterId === access.identity.id
+      : dispatcher;
   return {
     cancel:
       order.reporterId === access.identity.id &&
@@ -44,9 +51,13 @@ export function actions(access: Access, order: WorkOrder) {
       ["STARTING_REPAIR", "RESTORING"].includes(order.status),
     accept:
       access.capabilities.acceptance &&
-      order.dispatcherId == null &&
-      order.reporterId === access.identity.id &&
+      acceptor &&
       order.status === "WAITING_ACCEPTANCE",
+    rate:
+      access.capabilities.acceptance &&
+      dispatcher &&
+      order.acceptancePassed &&
+      order.rating == null,
   };
 }
 

@@ -14,3 +14,7 @@ GRANT SELECT, INSERT, UPDATE ON m3_escalation TO campus_m3;
 GRANT USAGE, SELECT ON SEQUENCE m3_escalation_id_seq TO campus_m3;
 GRANT SELECT, INSERT ON m3_fault_report_event TO campus_m3;
 GRANT USAGE ON SEQUENCE m3_fault_report_event_id_seq TO campus_m3;
+-- 2026-12-08 member 6 increment: the bell outbox is written with the business transaction and the
+-- username -> identity id mapping is written from verified sessions (or by a trusted administrator).
+GRANT SELECT, INSERT, UPDATE ON m3_bell_notification TO campus_m3;
+GRANT SELECT, INSERT, UPDATE ON m3_identity_link TO campus_m3;

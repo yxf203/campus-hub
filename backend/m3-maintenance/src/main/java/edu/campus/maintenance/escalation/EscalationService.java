@@ -89,9 +89,17 @@ public class EscalationService {
             UPDATE m3_work_order SET escalation_level=GREATEST(escalation_level,?),version=version+1,updated_at=?
             WHERE id=?
             """, level, at, order.id());
+        var metadata = new java.util.LinkedHashMap<String, Object>();
+        metadata.put("reporterId", order.reporterId());
+        metadata.put("assignedUsername", order.assignedUsername());
+        metadata.put("targetUsername", target);
+        metadata.put("stage", stage);
+        metadata.put("level", level);
+        metadata.put("description", description);
         orders.event(order.id(), "ESCALATED", "m3-scheduler",
             description + "，升级层级 " + level + "；"
-                + (target == null ? "未配置范围内升级接收人，请管理员配置 M3 授权" : "接收人 " + target));
+                + (target == null ? "未配置范围内升级接收人，请管理员配置 M3 授权" : "接收人 " + target),
+            metadata);
         return 1;
     }
     /**

@@ -38,7 +38,7 @@ onUnmounted(() => {
     aria-label="通知"
     :title="
       notices.error ||
-      `未读通知 ${notices.unreadCount} 条，待审批 ${notices.pendingCount} 项`
+      `未读通知 ${notices.unreadCount} 条，待审批 ${notices.pendingCount} 项，报修待办 ${notices.m3TodoCount} 项`
     "
   >
     <svg
@@ -62,7 +62,7 @@ onUnmounted(() => {
     />
     <span class="sr-only">{{
       notices.error ||
-      `未读通知 ${notices.unreadCount} 条，待审批 ${notices.pendingCount} 项`
+      `未读通知 ${notices.unreadCount} 条，待审批 ${notices.pendingCount} 项，报修待办 ${notices.m3TodoCount} 项`
     }}</span>
   </RouterLink>
 </template>

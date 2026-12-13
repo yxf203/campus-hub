@@ -451,3 +451,13 @@ M1生产源码、现有接口、依赖及锁文件均未改；M1SecurityIntegrat
 - 基线为 GitHub `main` 的 `5dd4dc6`。成员 5 完成报修选楼房、角色入口、定级与重派、外修代录、直接开工、故障摘要和报修事件接口。V016 只追加迁移。
 - 成员 6 从 [M3 README](../backend/m3-maintenance/README.md) 接新版验收、评分、关单与铃铛。M1/M2 使用同一文档中的故障摘要和报修事件契约。新单当前走到待派单人验收。
 - 本地场景及复现方式见 [增量测试记录](testing/m3-test-plan.md)。合入前确认迁移编号、成员 6 对接和 M1/M2 联合验收。提交、上传和 PR 由成员本人执行。
+
+## C 组 M3 成员 6 · 2026-12-08 增量
+
+- 基线为 GitHub `main` 的 `1d066d7`（已合入成员 5 的 M3 增量）。本轮按 `backend/m3-maintenance/README.md` 交接补齐验收授权、后补评分、公共铃铛事件与本人待办。
+- 验收：新工单由该单最近一次成功派单的账号验收（版本、状态、`dispatcher_id`、当前房间派单范围四重校验），通过只记录验收结果并同事务调用成员5 `requestRestorationAfterAcceptance`；驳回必须原因、不能带分，回 `IN_REPAIR` 并重置返修截止时间。`dispatcher_id` 为空的历史单保留原报修人验收。
+- 评分：新增 `POST /api/v1/m3/work-orders/{id}/rating`，同一派单人、通过后才可评、1–5 分、同分值重放幂等、不同分值 409；评分不阻塞关单与消息。
+- 铃铛：`WorkOrderService.event(...)` 在业务事务内写 `m3_bell_notification`，事件键为 `M3:WORK_ORDER_EVENT:<事件 id>`；`BellDeliveryService` 事务外调用 D 的 `POST /api/v1/internal/notifications/M3`（`M3_D_NOTIFICATION_TOKEN`），202 才写 `SENT`，失败退避后转 `MANUAL`。D 用数字用户 ID，M3 不读 IAM，`m3_identity_link` 由已验证会话或受信管理员写入，缺失映射保持 `PENDING`。新增 `GET /api/v1/m3/todos/summary`，前端铃铛合计 M3 待办，通知 `targetPath` 为 `/app/m3/orders/{id}`。
+- 数据与依赖：追加全局迁移 `V017__m3_acceptance_rating_and_bell_outbox.sql`（`rating_by`/`rated_at`、`m3_identity_link`、`m3_bell_notification`），未改已应用脚本；未改 M1/M2 业务源码、父 POM、锁文件或 IAM 表。成员6被指派的跨模块接入只改了通知 store 的合计逻辑与展示文案。
+- 验证：本机实际执行通过——后端 `m3-maintenance` 测试 48 项（含真实嵌入式 PostgreSQL 迁移与新增用例）、前端 Vitest 49 项、Prettier 格式检查、`vue-tsc` 类型检查、主入口与 M3 入口生产构建。新增 6 个后端用例与前端策略/API/通知用例，M3 Chromium 用例扩展为“派单人验收通过→补 4 分”。未在本机执行：`backend/pom.xml` 全量打包（Maven Central 依赖下载握手中断）、`-Preal-m1 verify`、浏览器用例；这三项由 GitHub Actions 运行，本轮没有声称它们通过。详见 [增量测试记录](testing/m3-test-plan.md)。
+- 入口：`docs/decisions/005-m3-member6-acceptance-rating-bell.md`、`docs/ai-worklog/m3-member6.md`、`contracts/modules/m3-maintenance.openapi.yaml`、`backend/m3-maintenance/README.md`。

@@ -35,6 +35,8 @@ public final class M3BrowserFixture {
         common.put("M3_PUBLIC_ORIGIN", "http://127.0.0.1:15173");
         common.put("M1_PUBLIC_ORIGIN", "http://127.0.0.1:15173");
         common.put("M3_M1_URL", "http://127.0.0.1:18081");
+        // The browser fixture has no public-inbox (D) service; keep the outbox durable but unsent.
+        common.put("M3_BELL_ENABLED", "false");
         common.put("M1_SCHEDULER_ENABLED", "false");
         common.put("M1_BOOTSTRAP_ADMIN_USERNAME", "");
         start(root.resolve("backend/m2-approval/target/m2-approval-0.1.0.jar"), common,

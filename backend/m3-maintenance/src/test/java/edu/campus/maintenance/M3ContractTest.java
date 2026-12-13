@@ -11,9 +11,9 @@ class M3ContractTest {
         Map<String, Object> doc = new Yaml().load(Files.readString(Path.of("../../contracts/modules/m3-maintenance.openapi.yaml")));
         assertEquals("3.0.3", doc.get("openapi"));
         Map<?, ?> paths = (Map<?, ?>) doc.get("paths");
-        for (String path : List.of("/health", "/version", "/csrf", "/me", "/rooms", "/technicians", "/assignees", "/fault-advisories", "/internal/fault-report-events", "/work-orders", "/work-orders/{id}"))
+        for (String path : List.of("/health", "/version", "/csrf", "/me", "/rooms", "/technicians", "/assignees", "/fault-advisories", "/internal/fault-report-events", "/work-orders", "/work-orders/{id}", "/todos/summary"))
             assertTrue(((Map<?, ?>) paths.get("/api/v1/m3" + path)).containsKey("get"), path);
-        for (String action : List.of("assign", "start", "repair-notes", "submit", "cancel", "sync/retry", "acceptance"))
+        for (String action : List.of("assign", "start", "repair-notes", "submit", "cancel", "sync/retry", "acceptance", "rating"))
             assertTrue(((Map<?, ?>) paths.get("/api/v1/m3/work-orders/{id}/" + action)).containsKey("post"), action);
         for (String path : List.of("/api/v1/m3/internal/notifications", "/api/v1/m3/internal/notifications/{id}/retry"))
             assertTrue(((Map<?, ?>) paths.get(path)).containsKey("post"), path);

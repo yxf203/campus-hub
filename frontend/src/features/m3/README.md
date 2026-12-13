@@ -6,6 +6,8 @@
 
 共享客户端继续发送原 identity CSRF，本模块额外获取会话绑定的 `X-M3-CSRF`；浏览器写操作仍需同源。报修提交保留幂等键以处理未知结果；其他动作使用后端版本号，409时提示刷新。页面在下架/解除确认前展示处理中，仅处理中详情每5秒刷新。
 
-`routes.ts` 导出已由统一工作区装配的子路由。入口依据服务端workspace:read权限显示（当前M3允许所有登录工作区用户报修），工作人员动作继续检查M3身份、范围和工单状态。待验收状态只对报修人显示验收表单；通过时必须评分、评价可选，驳回时必须填写原因且不提交评分。按钮隐藏不能代替后端授权。
+`routes.ts` 导出已由统一工作区装配的子路由，另有 `m3/orders/:id` 供公共铃铛直达工单。入口依据服务端workspace:read权限显示（当前M3允许所有登录工作区用户报修），工作人员动作继续检查M3身份、范围和工单状态。新版待验收只对该单派单人显示验收表单：通过时评价可选、不再要求评分，通过后同一派单人可单独提交 1–5 分评分；驳回时必须填写原因且不提交评分。`dispatcherId` 为空的历史单保留报修人验收与“通过必须评分”的旧表单。按钮隐藏不能代替后端授权。
 
-验证入口：`frontend/tests/m3-*.test.ts`、本目录 `e2e/maintenance.spec.ts`；完整运行说明见 `backend/m3-maintenance/README.md` 和 `docs/m3-delivery.md`。
+公共铃铛由 `features/notifications/store.ts` 合计 D 未读数、M2 审批待办和 M3 `GET /api/v1/m3/todos/summary` 的本人待办；未读清零后仍有待办时保留红点，M3 不可用时保留上次已知值而不伪报零。
+
+验证入口：`frontend/tests/m3-*.test.ts`、`frontend/tests/notifications.test.ts`、本目录 `e2e/maintenance.spec.ts`；完整运行说明见 `backend/m3-maintenance/README.md` 和 `docs/m3-delivery.md`。

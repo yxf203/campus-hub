@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("../src/shared/api/client", () => ({ api: client }));
-import { report, accept } from "../src/features/m3/api";
+import { report, accept, rate } from "../src/features/m3/api";
 import type { WorkOrder } from "../src/features/m3/types";
 
 describe("M3 HTTP mutations", () => {
@@ -81,6 +81,20 @@ describe("M3 HTTP mutations", () => {
         evaluation: "处理及时",
         expectedVersion: 6,
       },
+      { headers: { "X-M3-CSRF": "m3-token" } },
+    );
+  });
+  it("submits the dispatcher rating as a separate versioned request", async () => {
+    client.get.mockResolvedValue({ data: { token: "m3-token" } });
+    client.post.mockResolvedValue({ data: { id: "order" } });
+    const order = {
+      id: "11111111-1111-4111-8111-111111111111",
+      version: 7,
+    } as WorkOrder;
+    await rate(order, 4);
+    expect(client.post).toHaveBeenCalledWith(
+      "/m3/work-orders/11111111-1111-4111-8111-111111111111/rating",
+      { rating: 4, expectedVersion: 7 },
       { headers: { "X-M3-CSRF": "m3-token" } },
     );
   });

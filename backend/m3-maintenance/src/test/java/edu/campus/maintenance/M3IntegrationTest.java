@@ -34,14 +34,18 @@ class M3IntegrationTest {
     static final String ORIGIN = "http://127.0.0.1:5173";
     static final String M1_NOTIFY_TOKEN = "m1-test-notify-token-at-least-32-bytes";
     static final String M2_NOTIFY_TOKEN = "m2-test-notify-token-at-least-32-bytes";
+    static final String D_BELL_TOKEN = "d-test-m3-bell-token-at-least-32-bytes";
     static final AtomicInteger identityStatus = new AtomicInteger(200);
     static final AtomicInteger m1Status = new AtomicInteger(200);
+    static final AtomicInteger dStatus = new AtomicInteger(202);
     static final AtomicBoolean loseReply = new AtomicBoolean();
     static final AtomicBoolean invalidReceipt = new AtomicBoolean();
     static final ConcurrentMap<String, JsonNode> blocks = new ConcurrentHashMap<>();
+    static final java.util.concurrent.CopyOnWriteArrayList<JsonNode> delivered = new java.util.concurrent.CopyOnWriteArrayList<>();
     static final AtomicInteger applies = new AtomicInteger();
     static final HttpServer IDENTITY = identityServer();
     static final HttpServer M1 = resourceServer();
+    static final HttpServer D = inboxServer();
     static final HttpClient HTTP = HttpClient.newHttpClient();
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
@@ -49,6 +53,8 @@ class M3IntegrationTest {
     @Autowired ResourceSyncWorker worker;
     @Autowired EscalationService escalation;
     @Autowired NotificationDeliveryService notifications;
+    @Autowired edu.campus.maintenance.notifications.BellDeliveryService bell;
+    @Autowired edu.campus.maintenance.notifications.IdentityLink identityLink;
     @Autowired FakeTransport transport;
     @Autowired MutableClock clock;
     String room;
@@ -93,11 +99,19 @@ class M3IntegrationTest {
         p.add("m3.notifications.max-attempts", () -> "3");
         p.add("m3.notifications.m1-token", () -> M1_NOTIFY_TOKEN);
         p.add("m3.notifications.m2-token", () -> M2_NOTIFY_TOKEN);
+        p.add("m3.bell.enabled", () -> "false");
+        p.add("m3.bell.d-url", () -> "http://127.0.0.1:" + D.getAddress().getPort());
+        p.add("m3.bell.token", () -> D_BELL_TOKEN);
+        p.add("m3.bell.max-attempts", () -> "3");
         p.add("m3.http-timeout", () -> "500ms");
     }
     @BeforeEach void setup() {
         identityStatus.set(200); m1Status.set(200); loseReply.set(false); invalidReceipt.set(false);
+        dStatus.set(202); delivered.clear();
         blocks.clear(); applies.set(0); clock.value.set(Instant.parse("2026-10-26T12:00:00Z")); transport.reset();
+        identityLink.forget();
+        TestDatabase.ADMIN.update("DELETE FROM m3_identity_link");
+        TestDatabase.ADMIN.update("DELETE FROM m3_bell_notification");
         TestDatabase.ADMIN.update("DELETE FROM m3_escalation");
         TestDatabase.ADMIN.update("DELETE FROM m3_notification");
         TestDatabase.ADMIN.update("DELETE FROM m3_notification_contact");
@@ -108,7 +122,7 @@ class M3IntegrationTest {
         for (String[] grant : List.of(new String[]{"dispatcher", "DISPATCHER"}, new String[]{"tech", "TECHNICIAN"}))
             TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope(username,role,room_code) VALUES (?,?,?)", grant[0], grant[1], room);
     }
-    @AfterAll static void stopServers() { IDENTITY.stop(0); M1.stop(0); }
+    @AfterAll static void stopServers() { IDENTITY.stop(0); M1.stop(0); D.stop(0); }
 
     @Test void unauthenticatedAndForgedIdentityAreRejected() throws Exception {
         assertEquals(401, raw("GET", "/work-orders", null, null, null, null, null).statusCode());
@@ -278,8 +292,142 @@ class M3IntegrationTest {
         assertEquals("WAITING_ACCEPTANCE", order(id).path("status").asText());
         assertEquals(1L, count("m3_resource_task"));
     }
-    @Test void startOverdueEscalationIsRecordedOnceAndNeverAutoAccepts() throws Exception {
-        String id = report("escalate-start").path("id").asText(); assigned(id, 1);
+    @Test void dispatcherAcceptsFirstAndRatesLaterWithoutBlockingTheResult() throws Exception {
+        String id = submittedOrder();
+        assertEquals(403, action(id, "acceptance", "student",
+            Map.of("expectedVersion", 5, "passed", true)).statusCode());
+        assertEquals(403, action(id, "acceptance", "tech",
+            Map.of("expectedVersion", 5, "passed", true)).statusCode());
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('peer-dispatcher','DISPATCHER',?)", room);
+        assertEquals(403, action(id, "acceptance", "peer-dispatcher",
+            Map.of("expectedVersion", 5, "passed", true)).statusCode());
+        assertEquals(409, action(id, "acceptance", "dispatcher",
+            Map.of("expectedVersion", 4, "passed", true)).statusCode());
+        assertEquals(400, action(id, "acceptance", "dispatcher",
+            Map.of("expectedVersion", 5, "passed", true, "rating", 5)).statusCode());
+        assertEquals(409, action(id, "rating", "dispatcher",
+            Map.of("expectedVersion", 5, "rating", 4)).statusCode());
+        var passed = action(id, "acceptance", "dispatcher", Map.of("expectedVersion", 5, "passed", true));
+        assertEquals(200, passed.statusCode(), passed.body());
+        assertEquals("CLOSED", node(passed).path("status").asText());
+        assertTrue(node(passed).path("acceptancePassed").asBoolean());
+        assertTrue(node(passed).path("rating").isNull());
+        assertEquals(7, node(passed).path("version").asInt());
+        var rated = action(id, "rating", "dispatcher", Map.of("expectedVersion", 7, "rating", 4));
+        assertEquals(200, rated.statusCode(), rated.body());
+        assertEquals(4, node(rated).path("rating").asInt());
+        assertEquals(8, node(rated).path("version").asInt());
+        assertEquals(2L, db.queryForObject("SELECT rating_by FROM m3_work_order WHERE id=?",
+            Long.class, UUID.fromString(id)));
+        var replay = action(id, "rating", "dispatcher", Map.of("expectedVersion", 6, "rating", 4));
+        assertEquals(200, replay.statusCode());
+        assertEquals(8, node(replay).path("version").asInt());
+        assertEquals(409, action(id, "rating", "dispatcher",
+            Map.of("expectedVersion", 8, "rating", 5)).statusCode());
+        assertEquals(1L, count("m3_notification"));
+        assertEquals(1L, db.queryForObject("""
+            SELECT count(*) FROM m3_bell_notification WHERE type='M3_ACCEPTANCE_PENDING' AND recipient_username='dispatcher'
+            """, Long.class));
+    }
+    @Test void rejectionNeedsAReasonAndKeepsTheSameDispatcherAndAssignee() throws Exception {
+        String id = submittedOrder();
+        assertEquals(400, action(id, "acceptance", "dispatcher",
+            Map.of("expectedVersion", 5, "passed", false)).statusCode());
+        assertEquals(400, action(id, "acceptance", "dispatcher",
+            Map.of("expectedVersion", 5, "passed", false, "rating", 3, "evaluation", "仍黑屏")).statusCode());
+        var rejected = action(id, "acceptance", "dispatcher",
+            Map.of("expectedVersion", 5, "passed", false, "evaluation", "投影仍黑屏"));
+        assertEquals(200, rejected.statusCode(), rejected.body());
+        assertEquals("IN_REPAIR", node(rejected).path("status").asText());
+        assertEquals("dispatcher", node(rejected).path("dispatcherUsername").asText());
+        assertEquals("tech", node(rejected).path("assignedUsername").asText());
+        assertEquals("2026-10-27T12:00:00Z", Instant.parse(node(rejected).path("repairDeadline").asText()).toString());
+        assertEquals(409, action(id, "rating", "dispatcher",
+            Map.of("expectedVersion", 6, "rating", 3)).statusCode());
+        assertEquals(200, action(id, "repair-notes", "tech",
+            Map.of("expectedVersion", 6, "note", "二次更换投影灯泡")).statusCode());
+        assertEquals(200, action(id, "submit", "tech", Map.of("expectedVersion", 7)).statusCode());
+        assertEquals(1, node(get("/work-orders?awaitingMyAcceptance=true", "dispatcher")).size());
+        var passed = action(id, "acceptance", "dispatcher", Map.of("expectedVersion", 8, "passed", true));
+        assertEquals(200, passed.statusCode(), passed.body());
+        assertEquals("CLOSED", node(passed).path("status").asText());
+        assertEquals(1L, db.queryForObject("""
+            SELECT count(*) FROM m3_bell_notification WHERE type='M3_ACCEPTANCE_REJECTED' AND recipient_username='tech'
+            """, Long.class));
+    }
+    @Test void workOrderEventsReachThePublicInboxOncePerRecipientAndReplaySafely() throws Exception {
+        token("dispatcher"); token("tech");
+        String id = report("bell").path("id").asText();
+        assertEquals(3L, count("m3_bell_notification"));
+        assertEquals(3, bell.deliverPending(10));
+        assertEquals(3, delivered.size());
+        assertEquals(0, bell.deliverPending(10));
+        assertEquals(3, delivered.size());
+        assertEquals(Set.of("M3_REPAIR_SUBMITTED", "M3_DISPATCH_PENDING"),
+            new HashSet<>(delivered.stream().map(node -> node.path("type").asText()).toList()));
+        assigned(id, 1);
+        action(id, "start", "tech", Map.of("expectedVersion", 2));
+        action(id, "repair-notes", "tech", Map.of("expectedVersion", 3, "note", "更换合成灯具"));
+        action(id, "submit", "tech", Map.of("expectedVersion", 4));
+        assertEquals(8L, count("m3_bell_notification"));
+        assertEquals(5, bell.deliverPending(20));
+        var acknowledgement = delivered.stream()
+            .filter(node -> node.path("type").asText().equals("M3_ACCEPTANCE_PENDING")).findFirst().orElseThrow();
+        assertEquals("/app/m3/orders/" + id, acknowledgement.path("targetPath").asText());
+        assertEquals(id, acknowledgement.path("objectId").asText());
+        assertEquals(2, acknowledgement.path("recipientId").asInt());
+    }
+    @Test void unresolvedRecipientStaysPendingUntilATrustedMappingExists() throws Exception {
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('lonely-dispatch','DISPATCHER',?)", room);
+        report("bell-unresolved");
+        assertEquals(1L, db.queryForObject("""
+            SELECT count(*) FROM m3_bell_notification WHERE recipient_username='lonely-dispatch' AND recipient_id IS NULL
+            """, Long.class));
+        assertEquals(1, bell.deliverPending(10));
+        assertEquals("PENDING", db.queryForObject("""
+            SELECT state FROM m3_bell_notification WHERE recipient_username='lonely-dispatch'
+            """, String.class));
+        TestDatabase.ADMIN.update("""
+            INSERT INTO m3_identity_link(username,user_id,linked_at,source) VALUES ('lonely-dispatch',9,now(),'ADMIN')
+            """);
+        clock.advance(Duration.ofMinutes(2));
+        assertEquals(1, bell.deliverPending(10));
+        assertEquals("SENT", db.queryForObject("""
+            SELECT state FROM m3_bell_notification WHERE recipient_username='lonely-dispatch'
+            """, String.class));
+    }
+    @Test void inboxDeliveryRetriesAnUnavailableServiceAndNeverClaimsSuccess() throws Exception {
+        dStatus.set(503);
+        report("bell-retry");
+        assertEquals(1, bell.deliverPending(10));
+        assertEquals(0, delivered.size());
+        assertEquals("RETRY", db.queryForObject("""
+            SELECT state FROM m3_bell_notification WHERE recipient_username='student'
+            """, String.class));
+        dStatus.set(202);
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(1, bell.deliverPending(10));
+        assertEquals(1, delivered.size());
+        assertEquals("SENT", db.queryForObject("""
+            SELECT state FROM m3_bell_notification WHERE recipient_username='student'
+            """, String.class));
+    }
+    @Test void todoSummaryCountsOnlyTheCallersOpenWork() throws Exception {
+        assertEquals(0, node(get("/todos/summary", "student")).path("todoCount").asInt());
+        String id = report("todo").path("id").asText();
+        assertEquals(1, node(get("/todos/summary", "dispatcher")).path("todoCount").asInt());
+        assertEquals(1, node(get("/todos/summary", "tech")).path("todoCount").asInt());
+        assigned(id, 1);
+        assertEquals(1, node(get("/todos/summary", "tech")).path("todoCount").asInt());
+        action(id, "start", "tech", Map.of("expectedVersion", 2));
+        action(id, "repair-notes", "tech", Map.of("expectedVersion", 3, "note", "维修记录"));
+        action(id, "submit", "tech", Map.of("expectedVersion", 4));
+        assertEquals(0, node(get("/todos/summary", "tech")).path("todoCount").asInt());
+        assertEquals(1, node(get("/todos/summary", "dispatcher")).path("todoCount").asInt());
+        action(id, "acceptance", "dispatcher", Map.of("expectedVersion", 5, "passed", true));
+        assertEquals(0, node(get("/todos/summary", "dispatcher")).path("todoCount").asInt());
+    }
+    @Test void startOverdueEscalationIsRecordedOnceAndNeverAutoAccepts() throws Exception {        String id = report("escalate-start").path("id").asText(); assigned(id, 1);
         clock.advance(Duration.ofHours(8));
         assertEquals(1, escalation.escalateOverdue(clock.instant()));
         assertEquals(0, escalation.escalateOverdue(clock.instant()));
@@ -293,6 +441,9 @@ class M3IntegrationTest {
         assertEquals("dispatcher", row.get("target_username"));
         assertNotNull(row.get("notification_id"));
         assertEquals(1L, count("m3_notification"));
+        assertEquals(1L, db.queryForObject("""
+            SELECT count(*) FROM m3_bell_notification WHERE type='M3_ESCALATION_START_OVERDUE' AND recipient_username='dispatcher'
+            """, Long.class));
     }
     @Test void repairOverdueEscalationUsesLevelTwoWithoutSubmittingAcceptance() throws Exception {
         String id = starting();
@@ -570,7 +721,7 @@ class M3IntegrationTest {
             """, oldId);
         var currentFlyway = org.flywaydb.core.Flyway.configure().dataSource(source).locations(location)
             .cleanDisabled(true).load();
-        assertEquals(1, currentFlyway.migrate().migrationsExecuted);
+        assertEquals(2, currentFlyway.migrate().migrationsExecuted);
         currentFlyway.validate();
         var row = legacy.queryForMap("SELECT * FROM m3_work_order WHERE id=?", oldId);
         assertEquals("IN_REPAIR", row.get("status"));
@@ -614,14 +765,25 @@ class M3IntegrationTest {
         orders.event(uuid, "REPAIR_REQUESTED", "tech", "历史维修下架请求");
         return id;
     }
-    String waitingAcceptance() throws Exception {
-        String id = starting(); worker.runBatch();
+    /** A 2026-12-08 style order: dispatched by a real account, repaired and submitted (version 5). */
+    String submittedOrder() throws Exception {
+        String id = report(UUID.randomUUID().toString()).path("id").asText();
+        assigned(id, 1);
+        assertEquals(200, action(id, "start", "tech", Map.of("expectedVersion", 2)).statusCode());
+        assertEquals(200, action(id, "repair-notes", "tech", Map.of("expectedVersion", 3, "note", "完成维修")).statusCode());
+        var submitted = action(id, "submit", "tech", Map.of("expectedVersion", 4));
+        assertEquals(200, submitted.statusCode(), submitted.body());
+        assertEquals("WAITING_ACCEPTANCE", node(submitted).path("status").asText());
+        return id;
+    }
+    String waitingAcceptance() throws Exception {        String id = starting(); worker.runBatch();
         assertEquals(200, action(id, "repair-notes", "tech", Map.of("expectedVersion", 4, "note", "完成合成维修")).statusCode());
         assertEquals(200, action(id, "submit", "tech", Map.of("expectedVersion", 5)).statusCode()); return id;
     }
     void persistAcceptance(String id) {
-        // Trusted fixture stands in for member 6's future transaction; there is no bypass HTTP API.
-        TestDatabase.ADMIN.update("UPDATE m3_work_order SET acceptance_passed=true,accepted_by=1,accepted_at=?,rating=5,evaluation='合成验收评价' WHERE id=?", orders.now(), UUID.fromString(id));
+        // Trusted fixture stands in for member 6's transaction; there is no bypass HTTP API.
+        TestDatabase.ADMIN.update("UPDATE m3_work_order SET acceptance_passed=true,accepted_by=1,accepted_at=?,rating=5,rating_by=1,rated_at=?,evaluation='合成验收评价' WHERE id=?",
+            orders.now(), orders.now(), UUID.fromString(id));
     }
     JsonNode order(String id) throws Exception { return node(get("/work-orders/" + id, "student")).path("order"); }
     JsonNode node(HttpResponse<String> response) throws IOException { return JSON.readTree(response.body()); }
@@ -675,6 +837,23 @@ class M3IntegrationTest {
                 var receipt = JSON.createObjectNode(); receipt.put("source", "M3"); receipt.put("sourceId", invalidReceipt.get() ? "wrong-order" : id);
                 for (String name : List.of("sourceVersion", "roomCode", "state", "startsAt", "endsAt")) receipt.set(name, input.get(name));
                 byte[] bytes = JSON.writeValueAsBytes(receipt); exchange.sendResponseHeaders(status, bytes.length);
+                exchange.getResponseBody().write(bytes); exchange.close();
+            }); server.start(); return server;
+        } catch (IOException e) { throw new ExceptionInInitializerError(e); }
+    }
+    /** Stands in for the public in-app inbox service (D); records accepted events only. */
+    static HttpServer inboxServer() {
+        try {
+            var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/api/v1/internal/notifications/M3", exchange -> {
+                JsonNode input = JSON.readTree(exchange.getRequestBody());
+                String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                int status = ("Bearer " + D_BELL_TOKEN).equals(authorization) ? dStatus.get() : 401;
+                if (status == 202) delivered.add(input);
+                var body = JSON.createObjectNode(); body.put("deliveryId", UUID.randomUUID().toString());
+                byte[] bytes = JSON.writeValueAsBytes(body);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes); exchange.close();
             }); server.start(); return server;
         } catch (IOException e) { throw new ExceptionInInitializerError(e); }

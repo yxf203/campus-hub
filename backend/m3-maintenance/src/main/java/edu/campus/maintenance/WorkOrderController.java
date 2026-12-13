@@ -57,14 +57,13 @@ public class WorkOrderController {
     @PostMapping("/work-orders/{id}/sync/retry") public WorkOrder retry(@PathVariable UUID id, @AuthenticationPrincipal Actor actor) { return orders.retry(id, actor); }
     @PostMapping("/work-orders/{id}/acceptance") public WorkOrder accept(@PathVariable UUID id,
         @Valid @RequestBody AcceptanceService.Decision input, @AuthenticationPrincipal Actor actor) {
-        WorkOrder order = orders.get(id, actor);
-        if (order.dispatcherId() != null) {
-            if (actor.id() != order.dispatcherId() || !access.dispatcher(actor, order.roomCode())) {
-                throw ApiException.forbidden();
-            }
-            throw ApiException.conflict("本工单等待派单人验收");
-        }
-        if (order.reporterId() != actor.id()) throw ApiException.forbidden();
         return acceptance.acceptAndEvaluate(id, input, actor);
+    }
+    @PostMapping("/work-orders/{id}/rating") public WorkOrder rate(@PathVariable UUID id,
+        @Valid @RequestBody AcceptanceService.Rating input, @AuthenticationPrincipal Actor actor) {
+        return acceptance.rate(id, input, actor);
+    }
+    @GetMapping("/todos/summary") public Map<String, Object> todos(@AuthenticationPrincipal Actor actor) {
+        return Map.of("todoCount", orders.todoCount(actor));
     }
 }

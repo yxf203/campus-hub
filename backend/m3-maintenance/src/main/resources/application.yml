@@ -41,6 +41,13 @@ m3:
     m1-token: ${M3_NOTIFY_M1_TOKEN:}
     m2-token: ${M3_NOTIFY_M2_TOKEN:}
     ops-token: ${M3_NOTIFY_OPS_TOKEN:}
+  bell:
+    enabled: ${M3_BELL_ENABLED:true}
+    delay-ms: ${M3_BELL_DELAY_MS:5000}
+    batch-size: ${M3_BELL_BATCH_SIZE:20}
+    max-attempts: ${M3_BELL_MAX_ATTEMPTS:5}
+    d-url: ${M3_D_URL:http://127.0.0.1:8080}
+    token: ${M3_D_NOTIFICATION_TOKEN:}
   smtp:
     enabled: ${M3_SMTP_ENABLED:false}
     host: ${M3_SMTP_HOST:}

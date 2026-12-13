@@ -56,7 +56,10 @@ class M3RealM1IT {
     @BeforeEach void setup() {
         var source = new DriverManagerDataSource(TestDatabase.URL, "campus_m3", TestDatabase.PASSWORD);
         db = new JdbcTemplate(source); tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-        orders = new WorkOrderService(db, new AccessPolicy(db), Clock.systemUTC(), new FaultAdvisories(db), JSON, Duration.ofHours(8), Duration.ofHours(24));
+        orders = new WorkOrderService(db, new AccessPolicy(db), Clock.systemUTC(), new FaultAdvisories(db), JSON,
+            new edu.campus.maintenance.notifications.BellNotifier(db, Clock.systemUTC(),
+                new edu.campus.maintenance.notifications.IdentityLink(db)),
+            Duration.ofHours(8), Duration.ofHours(24));
         var client = new M1ResourceClient("http://127.0.0.1:" + port, TOKEN, Duration.ofSeconds(3), JSON);
         worker = new ResourceSyncWorker(db, tx, orders, client, 5, Duration.ofHours(24));
     }

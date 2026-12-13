@@ -1,26 +1,36 @@
-# AI协作事实摘要 · M3成员6 · 2026-10-28
+# AI协作事实摘要 · M3成员6 · 2026-12-08 增量
 
-本记录是本次真实任务和本地执行的摘要，不是逐字聊天导出，不替代Git历史、人工评审或部署记录。
+本记录是本次真实任务和本地执行的摘要，不是逐字聊天导出，不替代 Git 历史、人工评审或部署记录。上一轮（2026-10-28）的记录保留在本文末尾的“历史”段落。
 
 ## 人类给出的任务与约束
 
-成员6负责M3的超时升级、验收评价、通知投递，要求在已由成员5交付的M3代码上补齐，遵守现有框架，不影响M1、identity、既有路由/客户端/样式、父POM和锁文件。只写本地代码，由成员本人审查并上传；不伪造测试、评审或部署结果。
+成员6按成员5的 `backend/m3-maintenance/README.md` 交接，接入 12 月 8 日 M3 增量中属于成员6的部分：新版派单人验收、先验收再评分、工单事件进入公共通知 D、公共铃铛的本人待办，以及通过后的关单/资源恢复。要求改完后提交，并保证 GitHub 上的检查（`.github/workflows/ci.yml`、`m3.yml`）能通过。不得改动 M1/M2 业务源码、IAM 表、父 POM 或锁文件；不伪造测试、评审或部署结果。
 
 ## 阅读与边界
 
-- 阅读根 `README.md`、`docs/handover.md`、根/后端/数据库/前端/M3的 `AGENTS.md`、`项目初始方案-v1.1备份.md`、M3需求基线/任务分解/ADR-003/测试计划/风险、M3 OpenAPI、V010、成员5的工单与资源同步实现。
-- 确认成员6入口是 `acceptance/AcceptanceService`、`escalation/EscalationService`、`notifications/NotificationDeliveryService`；恢复函数只能在真实验收通过记录的同一事务中调用。
-- 未修改M1/identity源码、父POM、原路由/客户端/样式/启动脚本或锁文件；新增 V011（合入 main 后因与 M2 的 V011 重号改名为 V015，SQL 内容未改）和 M3 自己的邮件依赖。
+- 阅读 `AGENTS.md`（根/后端/数据库/前端/M3/通知）、`docs/requirements/changes/m3-repair-and-booking.md`、`docs/requirements/changes/需求交互记录.md`、成员5交接 `backend/m3-maintenance/README.md`、`docs/decisions/004-*`、`docs/public-notifications.md`、`contracts/notifications.openapi.yaml`、`contracts/modules/m3-maintenance.openapi.yaml`、V010/V015/V016、`WorkOrderService`、`AcceptanceService`、`WorkOrderController`、`M3IntegrationTest`、M3 前端与通知 store、`m3.yml`/`ci.yml`。
+- 未读取 IAM/会话表，未改 M1/M2 源码；只改通知 store 的合计逻辑（成员6被指派项）与 M3 自己的消息文案。
+- 新增全局迁移 `V017`，未改 V010/V015/V016；应用账号只获得新表必要权限。
 
 ## 实现选择
 
-- 验收通过必须评分、评价可选；驳回必须原因且不能评分；驳回保留 ACTIVE 来源并把维修截止时间重置为驳回时间+24小时。决定见 `docs/decisions/004-m3-member6-acceptance-escalation-notifications.md`。
-- 升级优先 MANAGER、回退 DISPATCHER；同步长时间停留 `STARTING_REPAIR` 记录 `SYNC_STALLED` 可见项；不自动验收、不改状态、不解除资源。
-- 通知以 `(source,event_key)` 去重，来源由独立服务 bearer 决定；邮箱只从 `m3_notification_contact` 读取；SMTP 投递在事务外，至少一次，失败可见并支持受限重试。
+- 验收人从“报修人”改为“该单最近一次成功派单的账号”，校验版本、状态、`dispatcher_id` 与当前房间派单范围；历史无派单人的单保留原报修人验收。
+- 通过只记录验收结果并同事务调用成员5的 `requestRestorationAfterAcceptance`；评分改为独立 `POST /work-orders/{id}/rating`，同一派单人、通过后才可评、同分值重放幂等、不同分值 409。
+- 驳回必须原因、不能带分，回 `IN_REPAIR` 并重置返修截止时间，保留原派单人与经办人。
+- 公共铃铛：`WorkOrderService.event(...)` 在业务事务内写 `m3_bell_notification`，事件键为 `M3:WORK_ORDER_EVENT:<event id>`；`BellDeliveryService` 事务外调用 D（`POST /api/v1/internal/notifications/M3`，来源 bearer），202 才写 `SENT`。D 用数字用户 ID，M3 不读 IAM；`m3_identity_link` 只由已验证会话或受信管理员写入，没有映射就保持 `PENDING`，不编造 ID。
+- 新增 `GET /api/v1/m3/todos/summary`，前端铃铛合计 M3 待办，未读清零后仍有待办保留红点；M3 不可用时保留上次值。
+- 决策见 `docs/decisions/005-m3-member6-acceptance-rating-bell.md`。
 
 ## 测试与真实修正
 
-- 将原有“成员6必须返回501”的断言改为已实现行为；新增验收通过/驳回/规则、升级边界与幂等、同步停滞、通知鉴权/去重/可信联系人/重试/失败退避测试。
-- 前端新增 `accept` 策略与 API 测试、验收表单。
-- 首次远程 M3 工作流在 testCompile 阶段失败：`M3IntegrationTest.java:351/357` 将 UUID 查询结果声明为 String。改为 UUID 后，本机使用 Maven 3.8.5/JDK22 实际执行后端 surefire 37 项、real-m1 failsafe 1 项、前端 Vitest 31 项、Prettier、主/M3构建和真实浏览器 1 项，全部通过；V011 随 V001–V011 在嵌入式 PostgreSQL 18.3 上完整迁移。另用 `javac` 做 Java 语法解析。上述不是远程 CI 通过，需提交后重新触发。
-- 未提交、推送、创建PR、运行修复后的远程CI或连接真实SMTP；未声称人工验收通过。
+- 新增 6 个后端用例（派单人验收+后补评分、驳回返修、公共铃铛事件与重放、投递重试、映射缺失保持待发、本人待办），更新迁移升级用例为 V015→V017 两步。
+- 更新前端 `m3-policy`、`m3-api`、`notifications` 测试，并把 M3 Chromium 用例扩展为“派单人验收通过→补 4 分”。
+- 本机工具链放在未提交的 `.tools`（JDK 21.0.13、Maven 3.9.11、Node 24.19.0），Maven 仓库放在未提交的 `.local/m2repo`。
+- 本机实际通过：后端 `m3-maintenance` 测试 48 项（`M3IntegrationTest` 44、`M3ContractTest` 2、`Member6BoundaryTest` 2，含真实嵌入式 PostgreSQL 18.3 的 V001–V017 迁移）；前端 Vitest 49 项；Prettier、`vue-tsc` 类型检查、两个入口生产构建。
+- 真实修正：`m3_bell_notification` 唯一约束曾误写为 `(event_key, recipient_id, type)`，与 `ON CONFLICT (event_key, recipient_username, type)` 不匹配导致报修 503；投递循环曾只延迟未解析收件人而不重新解析。两处修正后测试转绿。
+- 未在本机执行：`backend/pom.xml` 全量打包（Maven Central 对该依赖反复握手中断）、`-Preal-m1 verify`、Playwright 浏览器用例；由 GitHub Actions 运行，本轮没有声称远程通过。
+
+## 历史（2026-10-28）
+
+- 成员6首轮补齐超时升级、验收评价、通知持久化/SMTP，新增 V015（合入 main 前为 V011）。验收通过必须评分、驳回必须原因。
+- 上一轮本机执行过后端 surefire、real-m1、Vitest、Prettier 与浏览器用例；未提交、未跑远程 CI。
