@@ -1,5 +1,18 @@
 # 当前交接 · 2026-10-21
 
+## M2 第二阶段 · 申请与审批页面 3–6 · 2026-12-14
+
+- [执行计划与复测](requirements/changes/m2-stage2-plan.md)和[审批契约](../contracts/modules/m2-workflow.openapi.yaml)记录本人申请组合搜索、待办排序、详情报修摘要、撤回回执和已成立预约的报修提醒。报修本身不改变预约状态。
+- 启动新版服务前先按[共享数据库说明](requirements/changes/shared-building-database.md)应用 V017、V018；M3 服务另需 V019（成员6验收/评分/公共铃铛出站表）。V017 增加楼宇字典、房间归属和只读视图字段，V018 记录报修事件进度。跨服务提醒需配置 M3 事件地址和双方专用令牌。
+- 页面 1、2 请按[对接约定](requirements/changes/m2-classroom-applications.md)接入审批状态并确认原时段重申规则。未改同学的申请提交页面及 M1、M3 业务代码。
+- 本地后端 61 项、共享表兼容性 11 项、前端单元 45 项、审批与通知浏览器 13 项通过。前端构建和 Git 暂存内容格式检查通过。合并前请相关成员复核共享迁移、接口和 GitHub 检查。
+
+### PR #8 升级测试复核 · 2026-12-14
+
+- [原失败记录](https://github.com/yxf203/campus-hub/actions/runs/49197030632/job/151345360600) 中，Flyway 从 V015 成功升级至 V018。M3 旧工单测试原来断言全部后续迁移只有一条，新增 V017、V018 后实际为三条。
+- [升级用例](../backend/m3-maintenance/src/test/java/edu/campus/maintenance/M3IntegrationTest.java) 先限定 V016，检查只应用一条 M3 迁移，再执行全部后续迁移、校验历史并确认重跑新增零条。保留对原工单状态、资源版本、派单人和故障事件的断言。后续组员追加迁移时无需修改固定总数。
+- 已在临时 PostgreSQL 复现原失败并验证修正。使用已构建的 M1 包，运行 `mvn -f backend/m3-maintenance/pom.xml -Preal-m1 test failsafe:integration-test failsafe:verify`，M3 测试 42 项、真实 M1 接口测试 2 项通过。此修正未改动业务代码、历史迁移或 CI 配置。
+
 ## unify补丁分支提交准备 · 2026-10-28
 
 用户接受当前效果并明确要求列出本地账号、推送codex/unify-patches、创建PR并推进main合并。代码基线496b2ca；本次内容为M1/M2提交信息确认弹窗、M3统一路由/代理/首页入口与登录回工作区、右上角真实用户名、对应测试及交接。无后端业务/数据库结构改动；此前讨论的M1预约风险强制确认及取消用户公共通知因用户选择不改而未实现，不在PR中冒称交付。
@@ -458,6 +471,6 @@ M1生产源码、现有接口、依赖及锁文件均未改；M1SecurityIntegrat
 - 验收：新工单由该单最近一次成功派单的账号验收（版本、状态、`dispatcher_id`、当前房间派单范围四重校验），通过只记录验收结果并同事务调用成员5 `requestRestorationAfterAcceptance`；驳回必须原因、不能带分，回 `IN_REPAIR` 并重置返修截止时间。`dispatcher_id` 为空的历史单保留原报修人验收。
 - 评分：新增 `POST /api/v1/m3/work-orders/{id}/rating`，同一派单人、通过后才可评、1–5 分、同分值重放幂等、不同分值 409；评分不阻塞关单与消息。
 - 铃铛：`WorkOrderService.event(...)` 在业务事务内写 `m3_bell_notification`，事件键为 `M3:WORK_ORDER_EVENT:<事件 id>`；`BellDeliveryService` 事务外调用 D 的 `POST /api/v1/internal/notifications/M3`（`M3_D_NOTIFICATION_TOKEN`），202 才写 `SENT`，失败退避后转 `MANUAL`。D 用数字用户 ID，M3 不读 IAM，`m3_identity_link` 由已验证会话或受信管理员写入，缺失映射保持 `PENDING`。新增 `GET /api/v1/m3/todos/summary`，前端铃铛合计 M3 待办，通知 `targetPath` 为 `/app/m3/orders/{id}`。
-- 数据与依赖：追加全局迁移 `V017__m3_acceptance_rating_and_bell_outbox.sql`（`rating_by`/`rated_at`、`m3_identity_link`、`m3_bell_notification`），未改已应用脚本；未改 M1/M2 业务源码、父 POM、锁文件或 IAM 表。成员6被指派的跨模块接入只改了通知 store 的合计逻辑与展示文案。
+- 数据与依赖：追加全局迁移 `V019__m3_acceptance_rating_and_bell_outbox.sql`（`rating_by`/`rated_at`、`m3_identity_link`、`m3_bell_notification`）；合入 main 前主线已先占用 V017（共享楼宇）和 V018（M2 报修游标），因此 M3 成员 6 迁移由 V017 重编号为 V019，未改已应用脚本；未改 M1/M2 业务源码、父 POM、锁文件或 IAM 表。成员6被指派的跨模块接入只改了通知 store 的合计逻辑与展示文案。
 - 验证：本机实际执行通过——后端 `m3-maintenance` 测试 49 项（含真实嵌入式 PostgreSQL 迁移与新增用例）、`-Preal-m1 verify` 的真实 M1 HTTP 用例 2 项、`backend/pom.xml` 打包、前端 Vitest 49 项、Prettier 格式检查、`vue-tsc` 类型检查、主入口与 M3 入口生产构建。M3 Chromium 用例在本机 Chrome 上执行内部/外修两条流程 2 项通过；首次执行发现验收前缺少退出登录，已修正。新增 7 个后端用例与前端策略/API/通知用例，M3 用例扩展为“派单人验收通过→补 4 分”。远程 GitHub Actions 仍需推送后以实际运行结果为准。详见 [增量测试记录](testing/m3-test-plan.md)。
 - 入口：`docs/decisions/005-m3-member6-acceptance-rating-bell.md`、`docs/ai-worklog/m3-member6.md`、`contracts/modules/m3-maintenance.openapi.yaml`、`backend/m3-maintenance/README.md`。

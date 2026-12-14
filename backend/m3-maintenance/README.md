@@ -54,7 +54,7 @@
 | 核心业务                                | `src/main/java/edu/campus/maintenance/workorder/WorkOrderService.java`                                                                           |
 | M1 HTTP 客户端与持久化同步              | `src/main/java/edu/campus/maintenance/integration/`                                                                                              |
 | 成员6实现                              | `acceptance/AcceptanceService.java`、`escalation/EscalationService.java`、`notifications/NotificationDeliveryService.java`、`notifications/NotificationController.java`、`notifications/SmtpNotificationTransport.java`、`notifications/BellNotifier.java`、`notifications/BellDeliveryService.java`、`notifications/IdentityLink.java` |
-| 新迁移                                  | `../../database/migrations/V010__create_m3_maintenance.sql`、`V015__create_m3_acceptance_notifications_escalation.sql`、`V016__m3_repair_increment.sql`、`V017__m3_acceptance_rating_and_bell_outbox.sql`                                                                                      |
+| 新迁移                                  | `../../database/migrations/V010__create_m3_maintenance.sql`、`V015__create_m3_acceptance_notifications_escalation.sql`、`V016__m3_repair_increment.sql`、`V019__m3_acceptance_rating_and_bell_outbox.sql`（并行主线已先占用 V017/V018）                                                                                      |
 | 接口契约                                | `../../contracts/modules/m3-maintenance.openapi.yaml`                                                                                            |
 | 前端                                    | `../../frontend/src/features/m3/`                                                                                                                |
 | 需求、分工、风险、AI记录、测试与Git说明 | `../../docs/requirements/m3-baseline.md`、`m3-task-breakdown.md`，以及 `../../docs/m3-delivery.md` 的链接                                        |
@@ -91,7 +91,7 @@ node scripts/m3/browser-test.mjs
 ## 接入已有开发环境
 
 1. identity 与 M1 按原说明运行；数据库管理员创建普通 LOGIN 角色 `campus_m3`，交互式设置独立密码，并授予 campus 的 CONNECT。不要设置 SUPERUSER、CREATEROLE 或 CREATEDB。
-2. 合入前确认全局迁移版本 **V017** 与并行分支无冲突。用原迁移方式执行全部待迁移；不手动改历史脚本，不清空数据。新服务不自动迁移。
+2. 合入前确认全局迁移版本 **V019** 与并行分支无冲突；主线已先使用 V017（共享楼宇）和 V018（M2 报修游标），M3 成员 6 迁移据此重编号为 V019。用原迁移方式执行全部待迁移；不手动改历史脚本，不清空数据。新服务不自动迁移。
 3. 用表所有者/迁移账号执行 `scripts/m3/grant-application.sql`。它仅授予 M3 自有表的必要权限和 M1 房间四个字段的只读权限；如果角色在 V010 前已创建，迁移也会执行这些授权。原 CI 不创建 M3 角色时仍能运行 V010。
 4. 参考本目录 `.env.example` 在本机私有配置中填入 `M3_DB_*`、至少32字节随机 `M3_CSRF_SECRET`，以及 M1/M3 两个进程共享的独立 `M1_M3_TOKEN`。M1 需要重启读取新环境值。不得复用 M2 token。若要让 M1/M2 投递通知，再分别配置独立的 `M3_NOTIFY_M1_TOKEN`、`M3_NOTIFY_M2_TOKEN`（各自至少32字节，不能相同）；未配置时内部通知接收接口拒绝服务凭据。可选的 `M3_NOTIFY_OPS_TOKEN` 只用于人工重排失败投递，不能创建通知意图。
 5. 根据真实登录用户名，在 **M3 自有** `m3_staff_scope` 中由管理员配置调度员/维修员及房间范围。具有 workspace 权限且未配置 M3 员工范围的账号可报修；后端另查有效房间及院系范围。员工和兼任账号进入工作人员流程。升级接收人优先取该房间 `MANAGER`，没有时回退 `DISPATCHER`；没有配置时升级仍会记录并写审计，但不发送通知。

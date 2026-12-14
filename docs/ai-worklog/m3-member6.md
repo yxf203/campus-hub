@@ -23,10 +23,10 @@
 
 ## 测试与真实修正
 
-- 新增 7 个后端用例（派单人验收+后补评分、驳回返修、公共铃铛事件与重放、投递重试、映射缺失保持待发、本人待办、历史下架同步待办），更新迁移升级用例为 V015→V017 两步。
+- 新增 7 个后端用例（派单人验收+后补评分、驳回返修、公共铃铛事件与重放、投递重试、映射缺失保持待发、本人待办、历史下架同步待办），更新迁移升级用例覆盖 V015→V019；主线先占用 V017/V018，M3 成员6 迁移合入前重编号为 V019。
 - 更新前端 `m3-policy`、`m3-api`、`notifications` 测试，并把 M3 Chromium 用例扩展为“派单人验收通过→补 4 分”。
 - 本机工具链放在未提交的 `.tools`（JDK 21.0.13、Maven 3.9.11、Node 24.19.0），Maven 仓库放在未提交的 `.local/m2repo`。
-- 本机实际通过：后端 `m3-maintenance` 测试 49 项（`M3IntegrationTest` 45、`M3ContractTest` 2、`Member6BoundaryTest` 2，含真实嵌入式 PostgreSQL 18.3 的 V001–V017 迁移）；前端 Vitest 49 项；Prettier、`vue-tsc` 类型检查、两个入口生产构建。
+- 本机实际通过：后端 `m3-maintenance` 测试 49 项（`M3IntegrationTest` 45、`M3ContractTest` 2、`Member6BoundaryTest` 2，含真实嵌入式 PostgreSQL 18.3 的 V001–V019 迁移）；前端 Vitest 49 项；Prettier、`vue-tsc` 类型检查、两个入口生产构建。
 - 真实修正：`m3_bell_notification` 唯一约束曾误写为 `(event_key, recipient_id, type)`，与 `ON CONFLICT (event_key, recipient_username, type)` 不匹配导致报修 503；投递循环曾只延迟未解析收件人而不重新解析。两处修正后测试转绿。
 - 2026-12-13 续验补齐：`backend/pom.xml` 全量打包、`-Preal-m1 verify`（真实 M1 HTTP 用例 2 项）和本机 Chrome 上的 M3 Chromium 用例（内部/外修 2 项）均通过；Maven Central 直连不稳定时只使用未提交的本地镜像配置。浏览器用例首次执行发现“维修员提交完工后切换派单人”缺少退出登录，已修正后重跑通过。未在本机执行完整 `scripts/m3/browser-test.mjs` 启动脚本（CI 使用 Playwright Chromium），远程 GitHub Actions 结果以推送后实际运行为准。
 

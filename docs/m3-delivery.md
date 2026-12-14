@@ -16,7 +16,7 @@
 
 成员5入口位于`workorder/`与`integration/`；成员6入口位于`backend/m3-maintenance/src/main/java/edu/campus/maintenance/`的`acceptance`、`escalation`、`notifications`三个目录。验收评价、超时升级、通知接收/投递已经实现，新增表在 `database/migrations/V015__create_m3_acceptance_notifications_escalation.sql`（合入 main 前为 V011，因与 M2 的 V011 重号改名，SQL 内容未改）。恢复函数位于`workorder/WorkOrderService.java`的`requestRestorationAfterAcceptance`；只能在保存真实验收通过记录的同一事务中调用。决策与边界见[ADR-004](decisions/004-m3-member6-acceptance-escalation-notifications.md)。
 
-2026-12-08 成员6增量：派单人验收、后补评分（`acceptance/AcceptanceService.java`）、公共铃铛事件与本人待办（`notifications/BellNotifier.java`、`notifications/BellDeliveryService.java`、`notifications/IdentityLink.java`）、`GET /api/v1/m3/todos/summary`。追加迁移 `database/migrations/V017__m3_acceptance_rating_and_bell_outbox.sql`；D 的投递令牌使用 `M3_D_NOTIFICATION_TOKEN`，需与 D 进程的 `D_NOTIFICATION_M3_TOKEN` 一致。决策见[ADR-005](decisions/005-m3-member6-acceptance-rating-bell.md)。
+2026-12-08 成员6增量：派单人验收、后补评分（`acceptance/AcceptanceService.java`）、公共铃铛事件与本人待办（`notifications/BellNotifier.java`、`notifications/BellDeliveryService.java`、`notifications/IdentityLink.java`）、`GET /api/v1/m3/todos/summary`。追加迁移 `database/migrations/V019__m3_acceptance_rating_and_bell_outbox.sql`（主线已先使用 V017/V018，合入前重编号）；D 的投递令牌使用 `M3_D_NOTIFICATION_TOKEN`，需与 D 进程的 `D_NOTIFICATION_M3_TOKEN` 一致。决策见[ADR-005](decisions/005-m3-member6-acceptance-rating-bell.md)。
 
 ## 上传GitHub
 

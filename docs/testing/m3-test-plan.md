@@ -103,13 +103,13 @@
 | 公共铃铛事件 | `workOrderEventsReachThePublicInboxOncePerRecipientAndReplaySafely`：报修→派单→开工→完工各事件按接收人各发一次，重放不重复，`targetPath=/app/m3/orders/{id}`，接收人 ID 来自可信会话映射。`startOverdueEscalationIsRecordedOnceAndNeverAutoAccepts` 同时断言超时升级会写一条 `M3_ESCALATION_START_OVERDUE` 铃铛。 |
 | 投递可靠性 | `inboxDeliveryRetriesAnUnavailableServiceAndNeverClaimsSuccess`：D 返回 503 时状态 `RETRY` 且不写 `SENT`，恢复后同一行发送成功。`unresolvedRecipientStaysPendingUntilATrustedMappingExists`：没有映射时不编造 ID，保持 `PENDING`，管理员写入映射后补发。 |
 | 本人待办 | `todoSummaryCountsOnlyTheCallersOpenWork`：学生 0，派单范围内待派单 1，指派给本人 1，提交完工后维修员 0、派单 1，验收后 0。`todoSummaryKeepsAStartingRepairVisibleToTheAssignee` 覆盖历史下架同步期间仍计入承接人待办。 |
-| 历史兼容 | `migrationUpgradesExistingV015OrdersWithoutInventingADispatcherOrLosingTheSource` 更新为 V015→V017 两步迁移；旧单不虚构派单人，仍走原报修人验收。 |
+| 历史兼容 | `migrationUpgradesExistingV015OrdersWithoutInventingADispatcherOrLosingTheSource` 覆盖 V015 旧单经 V016 与共享 V017/V018 后升级到 V019；旧单不虚构派单人，仍走原报修人验收。 |
 | 契约 | `M3ContractTest` 覆盖新增 `rating` 与 `todos/summary` 操作，验收响应不再包含 501。 |
 | 前端 | `m3-policy` 覆盖派单人/报修人/维修员验收与后补评分条件，`m3-api` 覆盖独立评分请求与版本，`notifications` 覆盖 M3 待办合计、M3 不可用保留旧值与账号切换清理。M3 Chromium 用例扩展为“派单人验收通过→补 4 分”。 |
 
 实际执行记录（本机 Windows；JDK 21.0.13 + Maven 3.9.11 + Node 24.19 放在未提交的 `.tools`，Maven 仓库在未提交的 `.local/m2repo`；这些命令需要关闭本地文件沙箱，因为它禁止子进程管道）：
 
-- `mvn -f backend/m3-maintenance/pom.xml test`：**49 项全部通过**（`M3IntegrationTest` 45、`M3ContractTest` 2、`Member6BoundaryTest` 2），包含真实嵌入式 PostgreSQL 18.3 的 V001–V017 迁移与上述新增用例。
+- `mvn -f backend/m3-maintenance/pom.xml test`：**49 项全部通过**（`M3IntegrationTest` 45、`M3ContractTest` 2、`Member6BoundaryTest` 2），包含真实嵌入式 PostgreSQL 18.3 的 V001–V019 迁移与上述新增用例。
 - 前端 `npm test`（Vitest）：**49 项全部通过**，含新增的 `m3-policy` 7 项、`m3-api` 5 项、`notifications` 5 项。
 - `npm run format:check`、`npm run typecheck`、`npm run build`、`npm run build -- --config vite.m3.config.ts`：全部通过。
 - 首次执行后端测试时发现两处真实缺陷并已修正：`m3_bell_notification` 的唯一约束误写为 `(event_key, recipient_id, type)`，与代码的 `ON CONFLICT` 目标不一致；投递循环只延迟未解析收件人却从不重新解析。修正后 `M3IntegrationTest` 通过。

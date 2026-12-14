@@ -723,16 +723,23 @@ class M3IntegrationTest {
               priority, status, assigned_username, resource_version, block_starts_at, created_at, updated_at)
             VALUES (?,1,'student','legacy','JA101','历史故障','历史描述','URGENT','IN_REPAIR','tech',1,now(),now(),now())
             """, oldId);
+        // Check the M3 upgrade in isolation, then verify the same legacy order on the latest shared schema.
+        var m3Upgrade = org.flywaydb.core.Flyway.configure().dataSource(source).locations(location)
+            .target("16").cleanDisabled(true).load();
+        assertEquals(1, m3Upgrade.migrate().migrationsExecuted);
         var currentFlyway = org.flywaydb.core.Flyway.configure().dataSource(source).locations(location)
             .cleanDisabled(true).load();
-        assertEquals(2, currentFlyway.migrate().migrationsExecuted);
+        assertTrue(currentFlyway.migrate().migrationsExecuted >= 1);
         currentFlyway.validate();
+        assertEquals(0, currentFlyway.migrate().migrationsExecuted);
         var row = legacy.queryForMap("SELECT * FROM m3_work_order WHERE id=?", oldId);
         assertEquals("IN_REPAIR", row.get("status"));
         assertEquals("URGENT", row.get("priority"));
         assertEquals(1L, row.get("resource_version"));
         assertNull(row.get("dispatcher_id"));
         assertNull(row.get("public_fault_summary"));
+        assertNull(row.get("rating_by"));
+        assertNull(row.get("rated_at"));
         assertEquals(0L, legacy.queryForObject("SELECT count(*) FROM m3_fault_report_event", Long.class));
     }
 

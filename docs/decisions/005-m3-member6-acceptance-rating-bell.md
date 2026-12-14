@@ -36,7 +36,7 @@
 
 ## 数据与迁移
 
-追加全局迁移 `V017__m3_acceptance_rating_and_bell_outbox.sql`：
+追加全局迁移 `V019__m3_acceptance_rating_and_bell_outbox.sql`（合入 main 前因主线占用 V017/V018 而重编号）：
 
 - `m3_work_order` 增加 `rating_by`、`rated_at` 与“有评分必须有评分时间”的检查；旧数据按 `accepted_by/accepted_at` 回填评分人。
 - 新表 `m3_identity_link`（用户名唯一、`user_id>0`、来源 `SESSION|ADMIN`）。
