@@ -19,11 +19,17 @@ public class M2NotificationPublisher {
         WITH events AS (
           SELECT 'submission:'||e.id event_key,a.applicant_id recipient_id,'M2_APPLICATION_SUBMITTED' type,
             '整教室申请已提交' title,
-            CASE WHEN c.id IS NULL THEN '申请已保存，等待分配审批流程。' ELSE '申请已提交，等待第一级审批。' END content,
+            '申请已提交，最新进度请查看申请详情。' content,
             'APPLICATION' object_type,a.id object_id,'/app/m2/approval/applications/'||a.id target_path,e.created_at occurred_at,
             a.room_name_snapshot room_name,a.starts_at,a.ends_at
           FROM m2_application_event e JOIN m2_application a ON a.id=e.application_id
-          LEFT JOIN m2_approval_case c ON c.application_id=a.id WHERE e.event_type='SUBMITTED'
+          WHERE e.event_type='SUBMITTED'
+          UNION ALL
+          SELECT 'withdrawn:'||c.id,c.applicant_id,'M2_APPLICATION_WITHDRAWN','整教室申请已撤回',
+            '申请已撤回，审批流程已终止。','APPLICATION',a.id,'/app/m2/approval/applications/'||a.id,
+            c.closed_at,a.room_code,a.starts_at,a.ends_at
+          FROM m2_approval_case c JOIN m2_application a ON a.id=c.application_id
+          WHERE c.status='WITHDRAWN' AND c.closed_at IS NOT NULL
           UNION ALL
           SELECT 'record:'||r.id,c.applicant_id,
             CASE r.action WHEN 'APPROVED' THEN CASE WHEN t.level=1 THEN 'M2_INITIAL_APPROVED' ELSE 'M2_APPROVAL_COMPLETE' END

@@ -70,6 +70,8 @@ class ApprovalWorkflowIntegrationTest {
     }
     @Autowired ApprovalWorkflow workflow;
     @Autowired NotificationService notices;
+    @Autowired JdbcTemplate runtime;
+    @Autowired ObjectMapper mapper;
     @Autowired M2NotificationPublisher publisher;
     @Autowired NotificationDelivery delivery;
     @Autowired MockMvc mvc;
@@ -99,6 +101,71 @@ class ApprovalWorkflowIntegrationTest {
     String state() { return admin.queryForObject("SELECT status FROM m2_approval_case WHERE application_id=?",String.class,app); }
     ApprovalController.Decision decision(String action,String comment,UUID key) { return new ApprovalController.Decision(action,comment,key); }
     void first() { workflow.decide(principal("wf_b"),task(1),decision("APPROVED","初审通过",UUID.randomUUID())); }
+    UUID copyApplication(String code,long owner,OffsetDateTime start,OffsetDateTime submitted) {
+        UUID id=UUID.randomUUID();
+        admin.update("""
+            INSERT INTO m2_application(id,application_no,applicant_id,applicant_name_snapshot,room_code,room_name_snapshot,
+            max_attendees_snapshot,starts_at,ends_at,activity_name,purpose,expected_attendees,request_key,request_hash,created_at)
+            SELECT ?,?,?,applicant_name_snapshot,?,room_name_snapshot,max_attendees_snapshot,?,?,
+            activity_name,purpose,expected_attendees,?,request_hash,? FROM m2_application WHERE id=?
+            """,id,"WF-"+id,owner,code,start,start.plusHours(1),UUID.randomUUID(),submitted,app);
+        return id;
+    }
+    @Test void buildingAndLiteralRoomSearchRespectOwnerDateStatusAndPagination() {
+        var now=OffsetDateTime.now(ZoneOffset.ofHours(8));
+        var start=now.plusDays(2).withHour(9).withMinute(0).withSecond(0).withNano(0);
+        String number=Long.toString(ThreadLocalRandom.current().nextLong(1000000000L,9999999999L))+"101";
+        String ja="JA"+number,jb="JB"+number;
+        admin.update("INSERT INTO m1_room(room_code,name) VALUES (?,?),(?,?)",ja,ja,jb,jb);
+        var id=copyApplication(ja,applicant,start,now);
+        var other=copyApplication(jb,applicant,start,now.minusSeconds(1));
+        copyApplication(ja,c,start,now);
+        copyApplication(ja,applicant,start.plusDays(1),now.minusDays(2));
+        assertEquals("JA",ownApplication(id).get("building_code"));
+        assertEquals("智华楼",ownApplication(other).get("building_name"));
+        assertNull(ownApplication(app).get("building_name"));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            ()->admin.update("UPDATE m1_room SET building_code='JB' WHERE room_code=?",ja));
+        assertThrows(org.springframework.dao.DataAccessException.class,
+            ()->runtime.update("UPDATE campus_building SET building_name=building_name WHERE false"));
+        var owner=principal("wf_applicant");
+        LocalDate today=now.toLocalDate();
+        var result=(Map<?,?>)workflow.own(owner,2,1,"PENDING_REVIEW",today.minusDays(1),today,"  "+number+" ");
+        assertEquals(2L,result.get("total"));
+        assertEquals(other,((Map<?,?>)((List<?>)result.get("items")).getFirst()).get("application_id"));
+        var match=(Map<?,?>)workflow.own(owner,1,10,"ALL",today,today," "+ja.toLowerCase(Locale.ROOT)+" ");
+        assertEquals(1L,match.get("total"));
+        assertEquals(id,((Map<?,?>)((List<?>)match.get("items")).getFirst()).get("application_id"));
+        for(String word:List.of("%"+number,"_"+number))
+            assertEquals(0L,((Map<?,?>)workflow.own(owner,1,10,"ALL",null,null,word)).get("total"));
+        assertThrows(M2Exception.class,()->workflow.own(owner,1,10,"ALL",null,null,"x".repeat(65)));
+    }
+    @Test void pendingTasksSortByUseThenSubmissionThenTaskIdAcrossPages() {
+        var now=OffsetDateTime.now(ZoneOffset.ofHours(8));
+        var start=now.plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
+        String reviewer="rank_"+UUID.randomUUID().toString().substring(0,12);
+        admin.update("INSERT INTO iam_user(username,password_hash,display_name) VALUES (?,?,?)",reviewer,FIXTURE_PASSWORD_HASH,reviewer);
+        long reviewerId=user(reviewer);
+        admin.update("INSERT INTO iam_user_role(user_id,role_code) VALUES (?,'M2_APPROVER')",reviewerId);
+        var ids=new ArrayList<UUID>();
+        for(int i=0;i<4;i++){
+            String code=room+"-"+i;
+            admin.update("INSERT INTO m2_approval_policy(room_code,initial_approver_id,final_approver_id,enabled) VALUES (?,?,?,true)",code,reviewerId,c);
+            ids.add(copyApplication(code,applicant,i==0?start.plusHours(2):start,now.minusHours(i==0?4:i==1?1:2)));
+        }
+        workflow.importApplications();
+        var ties=admin.queryForList("""
+            SELECT c.application_id FROM m2_approval_case c JOIN m2_approval_task t ON t.case_id=c.id
+            WHERE t.assignee_id=? AND c.application_id IN (?,?) ORDER BY t.id
+            """,UUID.class,reviewerId,ids.get(2),ids.get(3));
+        var expected=List.of(ties.get(0),ties.get(1),ids.get(1),ids.get(0));
+        for(int page:List.of(1,2,1)) {
+            var result=(Map<?,?>)workflow.tasks(principal(reviewer),"PENDING",page,2);
+            assertEquals(4L,result.get("total"));
+            assertEquals(expected.subList(2*(page-1),2*page),
+                ((List<?>)result.get("items")).stream().map(row->((Map<?,?>)row).get("application_id")).toList());
+        }
+    }
     @Test void importsOnceAndHidesSecondLevel() {
         workflow.importApplications();assertEquals(2,admin.queryForObject("SELECT count(*) FROM m2_approval_task WHERE case_id=(SELECT id FROM m2_approval_case WHERE application_id=?)",Integer.class,app));
         assertThrows(M2Exception.class,()->workflow.detail(principal("wf_c"),task(2)));
@@ -110,6 +177,57 @@ class ApprovalWorkflowIntegrationTest {
         workflow.decide(principal("wf_c"),task(2),decision("APPROVED","终审通过",UUID.randomUUID()));
         assertEquals("CONFIRMING",state());workflow.synchronizeResource();assertEquals("APPROVED",state());
         assertEquals("PENDING_REVIEW",admin.queryForObject("SELECT status FROM m2_application WHERE id=?",String.class,app));
+    }
+    @Test void faultFeedUsesConfirmationTimeAndRetriesWithoutDuplicateNotices() throws Exception {
+        first();workflow.decide(principal("wf_c"),task(2),decision("APPROVED","",UUID.randomUUID()));
+        workflow.synchronizeResource();
+        assertEquals("APPROVED",state());
+        String token=UUID.randomUUID().toString();
+        long after=admin.queryForObject("SELECT last_cursor FROM m2_fault_report_cursor",Long.class);
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        var now=OffsetDateTime.now();
+        var events=new ArrayList<Map<String,String>>();
+        for(int n=1;n<=4;n++) {
+            var at=switch(n){case 1 -> now.minusHours(1);case 2 -> now.plusDays(10);default -> now;};
+            events.add(Map.of("eventId","M3:REPORT:"+(after+n),"roomCode",n==3?"OTHER-"+room:room,
+                "faultSummary","投影故障"+n,"occurredAt",at.toString()));
+        }
+        server.createContext("/reports",exchange->{
+            boolean auth=("Bearer "+token).equals(exchange.getRequestHeaders().getFirst("Authorization"));
+            boolean query=("after="+after+"&limit=50").equals(exchange.getRequestURI().getQuery());
+            int call=calls.incrementAndGet();
+            var page=Map.of("events",events,"nextCursor",call==2?after+5:after+4);
+            byte[] body=JSON.writeValueAsBytes(page);
+            exchange.sendResponseHeaders(!auth||!query?403:call==1?503:200,body.length);
+            exchange.getResponseBody().write(body);exchange.close();
+        });
+        server.start();
+        try {
+            var feed=new FaultReportConsumer(runtime,notices,mapper,"http://127.0.0.1:"+server.getAddress().getPort()+"/reports",token);
+            String cursor="SELECT last_cursor FROM m2_fault_report_cursor";
+            feed.poll();feed.poll();
+            assertEquals(after,admin.queryForObject(cursor,Long.class));
+            assertEquals(0,noticeCount(applicant,"M2_RESERVATION_FAULT",app));
+            admin.execute("ALTER TABLE d_notification_delivery ADD CONSTRAINT isolated_fault_delivery CHECK(object_id<>'"+app+"' OR type<>'M2_RESERVATION_FAULT')");
+            try {
+                feed.poll();
+                assertEquals(after,admin.queryForObject(cursor,Long.class));
+            } finally { admin.execute("ALTER TABLE d_notification_delivery DROP CONSTRAINT isolated_fault_delivery"); }
+            feed.poll();
+            assertEquals(after+4,admin.queryForObject(cursor,Long.class));
+            admin.update("UPDATE m2_fault_report_cursor SET last_cursor=?",after);
+            feed.poll();flushNotices();
+            assertEquals(5,calls.get());
+            assertEquals(after+4,admin.queryForObject(cursor,Long.class));
+            assertEquals(1,noticeCount(applicant,"M2_RESERVATION_FAULT",app));
+            assertEquals(0,noticeCount(b,"M2_RESERVATION_FAULT",app));
+            var message=admin.queryForMap("SELECT content,target_path FROM d_notification WHERE object_id=? AND type='M2_RESERVATION_FAULT'",app.toString());
+            assertTrue(message.get("content").toString().contains("投影故障4"));
+            assertTrue(message.get("content").toString().contains("预约仍有效"));
+            assertEquals("/app/m2/approval/applications/"+app,message.get("target_path"));
+            assertEquals("APPROVED",state());
+        } finally { server.stop(0); }
     }
     @Test void firstRejectionTerminatesChain() {
         workflow.decide(principal("wf_b"),task(1),decision("REJECTED","用途不符合",UUID.randomUUID()));
@@ -164,6 +282,13 @@ class ApprovalWorkflowIntegrationTest {
         assertEquals(true,ownApplication(app).get("can_withdraw"));
         workflow.withdraw(principal("wf_applicant"),app,withdrawal(key));
         workflow.withdraw(principal("wf_applicant"),app,withdrawal(key));
+        flushNotices();flushNotices();
+        assertEquals(1,noticeCount(applicant,"M2_APPLICATION_WITHDRAWN",app));
+        assertEquals(0,noticeCount(b,"M2_APPLICATION_WITHDRAWN",app));
+        var receipt=admin.queryForMap("SELECT * FROM d_notification WHERE object_id=? AND type='M2_APPLICATION_WITHDRAWN'",app.toString());
+        assertTrue(receipt.get("content").toString().contains(room));
+        assertEquals("/app/m2/approval/applications/"+app,receipt.get("target_path"));
+        assertNull(receipt.get("read_at"));
         assertEquals("WITHDRAWN",state());
         assertEquals(false,ownApplication(app).get("can_withdraw"));
         assertEquals(0,admin.queryForObject("SELECT count(*) FROM m2_approval_task WHERE case_id=(SELECT id FROM m2_approval_case WHERE application_id=?) AND status IN ('PENDING','WAITING')",Integer.class,app));
@@ -221,11 +346,26 @@ class ApprovalWorkflowIntegrationTest {
             activity_name,purpose,expected_attendees,?,request_hash FROM m2_application WHERE id=?
             """,other,"NO-POLICY-"+other,"NO-POLICY-"+other,UUID.randomUUID(),app);
         assertEquals(false,ownApplication(other).get("flow_configured"));
+        admin.update("INSERT INTO m2_application_event(application_id,event_type,actor_id,request_id) VALUES (?,'SUBMITTED',?,?)",other,applicant,UUID.randomUUID());
         assertEquals(true,ownApplication(other).get("can_withdraw"));
         workflow.withdraw(principal("wf_applicant"),other,withdrawal(UUID.randomUUID()));
         assertEquals("WITHDRAWN",ownApplication(other).get("approval_status"));
+        flushNotices();
+        assertEquals(1,noticeCount(applicant,"M2_APPLICATION_WITHDRAWN",other));
+        assertFalse(admin.queryForObject("SELECT content FROM d_notification WHERE object_id=? AND type='M2_APPLICATION_SUBMITTED'",String.class,other.toString()).contains("等待"));
         workflow.importApplications();
         assertEquals(1,admin.queryForObject("SELECT count(*) FROM m2_approval_case WHERE application_id=?",Integer.class,other));
+    }
+    @Test void withdrawalReceiptWaitsForLegacyRelease() {
+        admin.update("""
+            UPDATE m2_approval_case SET status='CANCELLING',resource_state='RELEASE_PENDING',termination_kind='WITHDRAWN',
+            resource_version=2,next_retry_at=now() WHERE application_id=?
+            """,app);
+        flushNotices();
+        assertEquals(0,noticeCount(applicant,"M2_APPLICATION_WITHDRAWN",app));
+        workflow.synchronizeResource();flushNotices();
+        assertEquals("WITHDRAWN",state());
+        assertEquals(1,noticeCount(applicant,"M2_APPLICATION_WITHDRAWN",app));
     }
     @Test void ownerListFiltersStatusAndShanghaiSubmissionDates() {
         workflow.withdraw(principal("wf_applicant"),app,withdrawal(UUID.randomUUID()));

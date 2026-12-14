@@ -7,7 +7,9 @@ import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/tag/style/css";
 import { api, errorMessage } from "../../shared/api/client";
 import { useIdentity } from "../identity/store";
+import RoomFaults from "./RoomFaults.vue";
 import {
+  roomLabel,
   label,
   actionLabel,
   progress,
@@ -32,6 +34,8 @@ const actionable = computed(
   () =>
     !own.value &&
     data.value?.application.task_status === "PENDING" &&
+    data.value.application.task_level ===
+      data.value.application.current_level &&
     data.value.application.approval_status === "PENDING_REVIEW" &&
     identity.user?.permissions.includes("m2:approval:decide") &&
     new Date(data.value.application.task_deadline ?? "").getTime() > now.value,
@@ -55,6 +59,7 @@ const path = computed(() =>
 );
 let last: { payload: string; key: string } | null = null;
 let loadGeneration = 0;
+const detailVersion = ref(0);
 let withdrawalKey: string | null = null;
 async function load() {
   const generation = ++loadGeneration;
@@ -63,8 +68,10 @@ async function load() {
   error.value = "";
   try {
     const response = (await api.get<ApprovalDetail>(targetPath)).data;
-    if (generation === loadGeneration && targetPath === path.value)
+    if (generation === loadGeneration && targetPath === path.value) {
       data.value = response;
+      detailVersion.value++;
+    }
   } catch (e) {
     if (generation === loadGeneration) {
       error.value = errorMessage(e);
@@ -93,12 +100,12 @@ async function decide(decision: string) {
   } catch {
     return;
   }
-  if (path.value !== targetPath || !actionable.value) return;
+  if (path.value !== targetPath || !actionable.value || busy.value) return;
   busy.value = true;
   const payload = JSON.stringify([decision, opinion]);
   if (last?.payload !== payload) last = { payload, key: crypto.randomUUID() };
   try {
-    data.value = (
+    const result = (
       await api.post<ApprovalDetail>(`${targetPath}/decision`, {
         decision,
         comment: opinion,
@@ -106,11 +113,16 @@ async function decide(decision: string) {
       })
     ).data;
     window.dispatchEvent(new Event("notifications-changed"));
+    if (path.value !== targetPath) return;
+    data.value = result;
+    detailVersion.value++;
     comment.value = "";
   } catch (e) {
-    error.value = errorMessage(e);
+    if (path.value !== targetPath) return;
+    await load();
+    if (path.value === targetPath) error.value = errorMessage(e);
   } finally {
-    busy.value = false;
+    if (path.value === targetPath) busy.value = false;
   }
 }
 watch(
@@ -151,11 +163,11 @@ async function withdraw() {
         : "撤回已提交，正在等待资源释放确认",
     );
   } catch (e) {
-    const message = errorMessage(e);
+    if (path.value !== targetPath) return;
     await load();
-    error.value = message;
+    if (path.value === targetPath) error.value = errorMessage(e);
   } finally {
-    busy.value = false;
+    if (path.value === targetPath) busy.value = false;
   }
 }
 const resourceLabels: Record<string, string> = {
@@ -188,9 +200,7 @@ const resourceLabels: Record<string, string> = {
         <dd>{{ data.application.applicant_name_snapshot }}</dd>
         <dt>教室</dt>
         <dd>
-          {{ data.application.room_name_snapshot }}（{{
-            data.application.room_code
-          }}）
+          {{ roomLabel(data.application) }}
         </dd>
         <dt>使用时段</dt>
         <dd>
@@ -230,6 +240,10 @@ const resourceLabels: Record<string, string> = {
           }}</el-tag>
         </dd>
       </dl>
+      <RoomFaults
+        :key="detailVersion"
+        :room-code="data.application.room_code"
+      />
       <section v-if="data.application.closure_reason" aria-label="终止说明">
         <h2>撤回或终止说明</h2>
         <p>{{ data.application.closure_reason }}</p>

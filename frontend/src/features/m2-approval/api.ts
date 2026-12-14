@@ -6,6 +6,8 @@ export interface ApprovalItem {
   applicant_name_snapshot: string;
   room_name_snapshot: string;
   room_code: string;
+  building_code?: string | null;
+  building_name?: string | null;
   starts_at: string;
   ends_at: string;
   submitted_at: string;
@@ -111,6 +113,19 @@ export function progress(
   return label(status);
 }
 export const approvalPageSize = 20;
+export function roomLabel(item: ApprovalItem) {
+  const name = item.room_name_snapshot.trim();
+  const code = item.room_code;
+  const room =
+    !name || name === code
+      ? code
+      : name.includes(code)
+        ? name
+        : `${code}（${name}）`;
+  return item.building_name && !room.includes(item.building_name)
+    ? `${item.building_name} · ${room}`
+    : room;
+}
 export function time(value?: string) {
   return value
     ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })
@@ -124,6 +139,7 @@ export async function getTasks(status: string, page: number) {
   ).data;
 }
 export interface OwnFilters {
+  roomKeyword?: string;
   status?: string;
   submittedFrom?: string;
   submittedTo?: string;
