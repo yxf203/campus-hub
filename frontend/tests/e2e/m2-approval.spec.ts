@@ -1,7 +1,17 @@
-import { test, expect, type BrowserContext } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { randomUUID, randomInt } from "node:crypto";
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
 const room = process.env.APPROVAL_E2E_ROOM;
+async function chooseStatus(page: Page, name: string) {
+  await page
+    .locator(".el-select")
+    .filter({
+      has: page.getByRole("combobox", { name: "申请状态" }),
+    })
+    .click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+}
 async function login(
   context: BrowserContext,
   username: string,
@@ -138,7 +148,19 @@ test("two levels, ownership, processed list and pending resource confirmation", 
       ),
     ).toBe(false);
     const page = await b.newPage();
+    await page.route("**/m3/fault-advisories?*", (route) =>
+      route.fulfill({
+        json: [
+          {
+            roomCode: room,
+            faultSummary: "投影仪无信号",
+            reportedAt: "2026-12-12T08:20:00+08:00",
+          },
+        ],
+      }),
+    );
     await page.goto(`/app/m2/approval/tasks/${first.task_id}`);
+    await expect(page.getByLabel("教室报修")).toContainText("投影仪无信号");
     await expect(
       page.getByRole("heading", { name: "审批处理", exact: true }),
     ).toBeVisible();
@@ -178,6 +200,45 @@ test("two levels, ownership, processed list and pending resource confirmation", 
     await expect(
       secondPage.getByText(second.application_no, { exact: true }),
     ).toHaveCount(0);
+    await secondPage.setViewportSize({ width: 375, height: 812 });
+    const filter = secondPage.getByRole("combobox", { name: "任务状态" });
+    await filter.focus();
+    await filter.press("Enter");
+    await expect(
+      secondPage.getByRole("option", { name: "待处理" }),
+    ).toBeVisible();
+    await filter.press("ArrowDown");
+    const processedPage = (page: number) =>
+      secondPage.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/v1/m2/approval/tasks" &&
+          url.searchParams.get("status") === "PROCESSED" &&
+          url.searchParams.get("page") === String(page)
+        );
+      });
+    const initial = processedPage(1);
+    await filter.press("Enter");
+    let processed = await (await initial).json();
+    // Processed tasks use deadline order, so a new task can be on a later page.
+    while (
+      !processed.items.some(
+        (item: { task_id: string }) => item.task_id === second.task_id,
+      ) &&
+      processed.page * processed.pageSize < processed.total
+    ) {
+      const next = processedPage(processed.page + 1);
+      await secondPage.getByRole("button", { name: "下一页" }).click();
+      processed = await (await next).json();
+    }
+    await expect(
+      secondPage.locator("article").filter({ hasText: second.activity_name }),
+    ).toBeVisible();
+    expect(
+      await secondPage.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
     expect(
       (await a.request.get(`${base}/api/v1/m2/approval/tasks`)).status(),
     ).toBe(403);
@@ -286,17 +347,73 @@ test("applicant list filters, pagination, full details and withdrawal", async ({
     ).toBeEnabled();
     await page.getByRole("button", { name: "下一页", exact: true }).click();
     await expect(page.getByText(/第 2 \/ \d+ 页，共 \d+ 项/)).toBeVisible();
-    await page
-      .getByLabel("申请状态", { exact: true })
-      .selectOption("PENDING_REVIEW");
+    const keyword = page.getByLabel("教室编号", { exact: true });
+    const search = page.getByRole("button", { name: "搜索", exact: true });
+    const requests: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/v1/m2/approval/applications")
+        requests.push(url);
+    });
+    await keyword.fill("no-such-room");
+    await expect(page.getByText(/第 2 \/ \d+ 页，共 \d+ 项/)).toBeVisible();
+    expect(requests).toHaveLength(0);
+    await search.click();
+    await expect(page.getByText("没有符合条件的申请")).toBeVisible();
+    expect(requests).toHaveLength(1);
+    await expect(page.getByText(/第 1 \/ 1 页，共 0 项/)).toBeVisible();
+    await keyword.fill(" " + room!.toLowerCase() + " ");
+    await keyword.press("Enter");
+    await expect(page.locator("article")).toHaveCount(20);
+    await keyword.fill("not-applied");
+    await page.getByRole("button", { name: "下一页", exact: true }).click();
+    await expect(page.getByText(/第 2 \/ \d+ 页，共 \d+ 项/)).toBeVisible();
+    await expect
+      .poll(() => requests.at(-1)?.searchParams.get("page"))
+      .toBe("2");
+    expect(requests.at(-1)?.searchParams.get("roomKeyword")).toBe(
+      room!.toLowerCase(),
+    );
+    await page.getByRole("button", { name: "清除筛选" }).click();
+    await expect(keyword).toHaveValue("");
+    await chooseStatus(page, "待审批");
     await expect(page.getByText(/第 1 \/ \d+ 页，共 \d+ 项/)).toBeVisible();
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Shanghai",
     }).format(new Date());
-    await page.getByLabel("提交开始日期", { exact: true }).fill(today);
+    await page.getByLabel("提交开始日期", { exact: true }).fill("2099-01-01");
     await page.getByLabel("提交结束日期", { exact: true }).fill(today);
+    await search.click();
+    await expect(page.getByRole("alert")).toContainText(
+      "提交开始日期不能晚于结束日期",
+    );
+    await expect(page.locator("article").first()).toBeVisible();
+    await page.getByLabel("提交开始日期", { exact: true }).fill(today);
+    await search.click();
+    await expect
+      .poll(() => requests.at(-1)?.searchParams.get("submittedTo"))
+      .toBe(today);
+    expect(requests.at(-1)?.searchParams.get("status")).toBe("PENDING_REVIEW");
     await expect(page.getByRole("alert")).toHaveCount(0);
+    let attempted = false;
+    await page.route("**/m3/fault-advisories?*", (route) => {
+      if (!attempted) {
+        attempted = true;
+        return route.fulfill({ status: 503 });
+      }
+      return route.fulfill({
+        json: [
+          {
+            roomCode: room,
+            faultSummary: "灯管故障",
+            reportedAt: "2026-12-12T08:20:00+08:00",
+          },
+        ],
+      });
+    });
     await page.goto(`/app/m2/approval/applications/${app}`);
+    await page.getByRole("button", { name: "重试查询报修" }).click();
+    await expect(page.getByLabel("教室报修")).toContainText("灯管故障");
     await expect(
       page.getByRole("heading", { name: "申请详情", exact: true }),
     ).toBeVisible();
@@ -368,9 +485,7 @@ test("applicant list filters, pagination, full details and withdrawal", async ({
       page.getByRole("status").filter({ hasText: "已撤回" }),
     ).toBeVisible();
     await page.getByRole("link", { name: "返回申请列表" }).click();
-    await page
-      .getByLabel("申请状态", { exact: true })
-      .selectOption("WITHDRAWN");
+    await chooseStatus(page, "已撤回");
     const card = page.locator("article").filter({
       has: page.getByRole("heading", {
         name: ownDetail.application.activity_name,
@@ -383,6 +498,7 @@ test("applicant list filters, pagination, full details and withdrawal", async ({
     ).toHaveCount(0);
     await page.getByLabel("提交开始日期", { exact: true }).fill("2026-10-27");
     await page.getByLabel("提交结束日期", { exact: true }).fill("2026-10-26");
+    await search.click();
     await expect(page.getByRole("alert")).toContainText(
       "开始日期不能晚于结束日期",
     );
@@ -426,9 +542,7 @@ test("list withdrawal removes pending item and rejects a foreign applicant", asy
     ).toBe(404);
     const page = await a.newPage();
     await page.goto("/app/m2/approval/applications");
-    await page
-      .getByLabel("申请状态", { exact: true })
-      .selectOption("PENDING_REVIEW");
+    await chooseStatus(page, "待审批");
     const card = page.locator("article").filter({
       has: page.getByRole("heading", {
         name: detail.application.activity_name,
@@ -438,9 +552,7 @@ test("list withdrawal removes pending item and rejects a foreign applicant", asy
     await card.getByRole("button", { name: "撤回申请", exact: true }).click();
     await page.getByRole("button", { name: "确认撤回", exact: true }).click();
     await expect(card).toHaveCount(0);
-    await page
-      .getByLabel("申请状态", { exact: true })
-      .selectOption("WITHDRAWN");
+    await chooseStatus(page, "已撤回");
     await expect(card).toBeVisible();
   } finally {
     await a.close();
@@ -448,6 +560,41 @@ test("list withdrawal removes pending item and rejects a foreign applicant", asy
   }
 });
 
+test("reviewer refreshes a stale task after the applicant withdraws", async ({
+  browser,
+}) => {
+  const a = await browser.newContext(),
+    b = await browser.newContext();
+  try {
+    await login(a, "member", process.env.APP_DEMO_PASSWORD);
+    await login(b, "m2_reviewer_b", process.env.APPROVAL_B_PASSWORD);
+    const app = await createApplication(a);
+    const task = await assignedTask(b, app);
+    const page = await b.newPage();
+    await page.goto(`/app/m2/approval/tasks/${task.task_id}`);
+    const approve = page.getByRole("button", { name: "通过", exact: true });
+    await expect(approve).toBeVisible();
+    const csrf = await (await a.request.get(`${base}/api/v1/auth/csrf`)).json();
+    const response = await a.request.post(
+      `${base}/api/v1/m2/approval/applications/${app}/withdraw`,
+      {
+        headers: { "X-CSRF-TOKEN": csrf.token },
+        data: { requestId: randomUUID() },
+      },
+    );
+    expect(response.status()).toBe(200);
+    await approve.click();
+    await page.getByRole("button", { name: "确认提交", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("任务已处理");
+    await expect(
+      page.getByRole("status").filter({ hasText: "已撤回" }),
+    ).toBeVisible();
+    await expect(approve).toHaveCount(0);
+  } finally {
+    await a.close();
+    await b.close();
+  }
+});
 test("withdrawal is refused after first approval, including a stale open page", async ({
   browser,
 }) => {
@@ -531,9 +678,7 @@ test("withdrawal is refused after first approval, including a stale open page", 
       ).toBe(false);
     }
     await page.getByRole("link", { name: "返回申请列表" }).click();
-    await page
-      .getByLabel("申请状态", { exact: true })
-      .selectOption("CONFIRMING");
+    await chooseStatus(page, "等待资源确认");
     const detail = await (
       await a.request.get(`${base}/api/v1/m2/approval/applications/${app}`)
     ).json();

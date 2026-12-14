@@ -19,11 +19,14 @@ public class ApprovalWorkflow {
     private final OccupancyGateway gateway;
     private static final String FIELDS="""
         a.id application_id,a.application_no,a.applicant_name_snapshot,a.room_code,a.room_name_snapshot,
+        room.building_code,room.building_name,
         a.starts_at,a.ends_at,a.activity_name,a.purpose,a.expected_attendees,a.remarks,a.created_at submitted_at
         """;
+    private static final String ROOM_JOIN=" LEFT JOIN v_m1_m2_room room ON room.room_code=a.room_code ";
+    private static final String OWN_JOIN=" FROM m2_application a LEFT JOIN m2_approval_case c ON c.application_id=a.id"+ROOM_JOIN;
     private static final String TASK_SELECT="SELECT t.id task_id,t.status task_status,t.level task_level,t.deadline_at task_deadline,"+
         "c.id case_id,c.status approval_status,c.current_level,c.last_error,c.closure_reason,c.closed_at,c.resource_state,c.termination_kind,"+FIELDS+
-        " FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id JOIN m2_application a ON a.id=c.application_id ";
+        " FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id JOIN m2_application a ON a.id=c.application_id"+ROOM_JOIN;
     private static final String OWN_FIELDS="""
         ,c.id case_id,coalesce(c.status,a.status) approval_status,c.current_level,c.deadline_at,
         c.last_error,c.closure_reason,c.closed_at,coalesce(c.resource_state,a.resource_confirmation) resource_state,
@@ -91,18 +94,23 @@ public class ApprovalWorkflow {
         });
     }
     private void refresh() { importApplications();expire(); }
+    private static final String PENDING_FILTER=" AND t.status='PENDING' AND c.status='PENDING_REVIEW' AND t.level=c.current_level AND c.deadline_at>now()";
     public Object tasks(Principal p,String status,int page,int pageSize) {
         var u=user(p,"m2:approval:read");paging(page,pageSize);refresh();
         String filter=switch(status) {
-            case "PENDING" -> " AND t.status='PENDING' AND c.status='PENDING_REVIEW' AND t.level=c.current_level AND c.deadline_at>now()";
+            case "PENDING" -> PENDING_FILTER;
             case "PROCESSED" -> " AND t.status IN ('APPROVED','REJECTED')";
             case "INVALID" -> " AND t.status IN ('CANCELLED','EXPIRED')";
             default -> throw error(400,"INVALID_INPUT","任务筛选无效");
         };
-        long pending=db.queryForObject("SELECT count(*) FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id WHERE t.assignee_id=? AND t.status='PENDING' AND t.level=c.current_level AND c.status='PENDING_REVIEW' AND c.deadline_at>now()",Long.class,u.id());
-        long total=db.queryForObject("SELECT count(*) FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id WHERE t.assignee_id=?"+filter,Long.class,u.id());
-        var items=db.queryForList(TASK_SELECT+" WHERE t.assignee_id=?"+filter+" ORDER BY t.deadline_at,t.id LIMIT ? OFFSET ?",u.id(),pageSize,(page-1)*pageSize);
-        return Map.of("items",items,"total",total,"pendingCount",pending,"page",page,"pageSize",pageSize);
+        return readTx.execute(s->{
+            String count="SELECT count(*) FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id WHERE t.assignee_id=?";
+            long total=db.queryForObject(count+filter,Long.class,u.id());
+            long pending=status.equals("PENDING") ? total : db.queryForObject(count+PENDING_FILTER,Long.class,u.id());
+            String order=status.equals("PENDING")?"a.starts_at,a.created_at,t.id":"t.deadline_at,t.id";
+            var items=db.queryForList(TASK_SELECT+" WHERE t.assignee_id=?"+filter+" ORDER BY "+order+" LIMIT ? OFFSET ?",u.id(),pageSize,(page-1)*pageSize);
+            return Map.of("items",items,"total",total,"pendingCount",pending,"page",page,"pageSize",pageSize);
+        });
     }
     private static void paging(int page,int size) { if(page<1||page>100000||size<1||size>100) throw error(400,"INVALID_INPUT","分页参数无效"); }
     public Object detail(Principal p,UUID task) {
@@ -172,29 +180,37 @@ public class ApprovalWorkflow {
         return own(p,page,size,"ALL",null,null);
     }
     public Object own(Principal p,int page,int size,String status,LocalDate from,LocalDate to) {
+        return own(p,page,size,status,from,to,null);
+    }
+    public Object own(Principal p,int page,int size,String status,LocalDate from,LocalDate to,String roomKeyword) {
         var u=user(p,null);paging(page,size);
+        String keyword=roomKeyword==null?"":roomKeyword.strip();
+        if(keyword.length()>64) throw error(400,"INVALID_INPUT","教室编号不能超过64个字符");
         if(!Set.of("ALL","PENDING_REVIEW","CONFIRMING","APPROVED","REJECTED","WITHDRAWN","EXPIRED","RESOURCE_CONFLICT","CANCELLING").contains(status)
             || (from!=null&&to!=null&&from.isAfter(to))) throw error(400,"INVALID_INPUT","筛选状态或提交日期范围无效");
         refresh();
         var args=new ArrayList<Object>();args.add(u.id());
         String condition=" WHERE a.applicant_id=?";
+        if(!keyword.isEmpty()) {
+            condition+=" AND strpos(lower(a.room_code),lower(?))>0";
+            args.add(keyword);
+        }
         if(!status.equals("ALL")) { condition+=" AND coalesce(c.status,a.status)=?";args.add(status); }
         ZoneId zone=ZoneId.of("Asia/Shanghai");
         if(from!=null) { condition+=" AND a.created_at>=?";args.add(from.atStartOfDay(zone).toOffsetDateTime()); }
         if(to!=null) { condition+=" AND a.created_at<?";args.add(to.plusDays(1).atStartOfDay(zone).toOffsetDateTime()); }
-        String joined=" FROM m2_application a LEFT JOIN m2_approval_case c ON c.application_id=a.id";
         String where=condition;
         return readTx.execute(s->{
-            long total=db.queryForObject("SELECT count(*)"+joined+where,Long.class,args.toArray());
+            long total=db.queryForObject("SELECT count(*)"+OWN_JOIN+where,Long.class,args.toArray());
             var paged=new ArrayList<>(args);paged.add(size);paged.add((page-1)*size);
-            return Map.of("items",db.queryForList("SELECT "+FIELDS+OWN_FIELDS+joined+where+" ORDER BY a.created_at DESC,a.id LIMIT ? OFFSET ?",paged.toArray()),
+            return Map.of("items",db.queryForList("SELECT "+FIELDS+OWN_FIELDS+OWN_JOIN+where+" ORDER BY a.created_at DESC,a.id LIMIT ? OFFSET ?",paged.toArray()),
                 "total",total,"page",page,"pageSize",size);
         });
     }
     public Object ownDetail(Principal p,UUID app) {
         var u=user(p,null);refresh();
         return readTx.execute(s->{
-            var rows=db.queryForList("SELECT "+FIELDS+OWN_FIELDS+" FROM m2_application a LEFT JOIN m2_approval_case c ON c.application_id=a.id WHERE a.id=? AND a.applicant_id=?",app,u.id());
+            var rows=db.queryForList("SELECT "+FIELDS+OWN_FIELDS+OWN_JOIN+" WHERE a.id=? AND a.applicant_id=?",app,u.id());
             if(rows.isEmpty()) throw error(404,"NOT_FOUND","未找到本人申请");
             return withHistory(rows.getFirst());
         });

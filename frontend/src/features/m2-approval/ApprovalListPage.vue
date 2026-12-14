@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ElMessageBox, ElMessage, ElTag } from "element-plus";
+import {
+  ElMessageBox,
+  ElMessage,
+  ElTag,
+  ElInput,
+  ElSelect,
+  ElOption,
+} from "element-plus";
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/tag/style/css";
@@ -10,11 +19,13 @@ import {
   getOwn,
   withdrawApplication,
   label,
+  roomLabel,
   progress,
   statusTone,
   time,
   approvalPageSize,
   type ApprovalPage,
+  type OwnFilters,
 } from "./api";
 import { errorMessage } from "../../shared/api/client";
 const route = useRoute();
@@ -25,35 +36,72 @@ const status = ref("PENDING"),
   error = ref("");
 const data = ref<ApprovalPage>({ items: [], total: 0 });
 const ownStatus = ref("ALL"),
+  roomKeyword = ref(""),
   submittedFrom = ref(""),
   submittedTo = ref("");
+const applied = ref<OwnFilters>({ status: "ALL" });
+const dateError = ref("");
 const withdrawing = ref<string | null>(null);
+const ownOptions = {
+  ALL: "全部状态",
+  PENDING_REVIEW: "待审批",
+  CONFIRMING: "等待资源确认",
+  APPROVED: "已通过",
+  REJECTED: "已驳回",
+  WITHDRAWN: "已撤回",
+  CANCELLING: "正在释放占用",
+  EXPIRED: "已超时",
+  RESOURCE_CONFLICT: "资源冲突",
+};
+const taskOptions = {
+  PENDING: "待处理",
+  PROCESSED: "已处理",
+  INVALID: "已失效",
+};
+const filter = computed({
+  get: () => (own.value ? ownStatus.value : status.value),
+  set: (value: string) => {
+    if (own.value) ownStatus.value = value;
+    else status.value = value;
+  },
+});
 const withdrawalKeys = new Map<string, string>();
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(data.value.total / approvalPageSize)),
 );
 let generation = 0;
-async function load() {
-  const request = ++generation;
-  busy.value = true;
-  error.value = "";
+function search() {
   if (
-    own.value &&
     submittedFrom.value &&
     submittedTo.value &&
     submittedFrom.value > submittedTo.value
   ) {
-    error.value = "提交开始日期不能晚于结束日期。";
-    busy.value = false;
+    dateError.value = "提交开始日期不能晚于结束日期。";
     return;
   }
+  dateError.value = "";
+  page.value = 1;
+  applied.value = {
+    status: ownStatus.value,
+    roomKeyword: roomKeyword.value.trim() || undefined,
+    submittedFrom: submittedFrom.value || undefined,
+    submittedTo: submittedTo.value || undefined,
+  };
+}
+function clearFilters() {
+  ownStatus.value = "ALL";
+  roomKeyword.value = "";
+  submittedFrom.value = "";
+  submittedTo.value = "";
+  search();
+}
+async function load() {
+  const request = ++generation;
+  busy.value = true;
+  error.value = "";
   try {
     const response = own.value
-      ? await getOwn(page.value, {
-          status: ownStatus.value,
-          submittedFrom: submittedFrom.value || undefined,
-          submittedTo: submittedTo.value || undefined,
-        })
+      ? await getOwn(page.value, applied.value)
       : await getTasks(status.value, page.value);
     if (request === generation) {
       const lastPage = Math.max(
@@ -75,13 +123,14 @@ async function load() {
     if (request === generation) busy.value = false;
   }
 }
-watch(status, () => {
+watch([submittedFrom, submittedTo], () => {
+  dateError.value = "";
+});
+watch([status, own], () => {
   page.value = 1;
 });
-watch([page, status, own], load, { immediate: true });
-watch([ownStatus, submittedFrom, submittedTo], () => {
-  if (page.value !== 1) page.value = 1;
-  else load();
+watch([page, status, own, applied], load, {
+  immediate: true,
 });
 async function withdraw(id: string) {
   try {
@@ -119,56 +168,76 @@ async function withdraw(id: string) {
     <h1>{{ own ? "我的申请" : "审批待办" }}</h1>
     <p><RouterLink to="/app">返回校园资源功能</RouterLink></p>
     <p v-if="!own" role="status">待处理：{{ data.pendingCount ?? 0 }} 项</p>
-    <div class="approval-toolbar">
+    <form
+      class="approval-toolbar filters"
+      @submit.prevent="own ? search() : load()"
+    >
+      <div class="filter-field">
+        <label for="approval-filter">{{ own ? "申请状态" : "任务状态" }}</label>
+        <el-select
+          id="approval-filter"
+          v-model="filter"
+          :aria-label="own ? '申请状态' : '任务状态'"
+          popper-class="approval-options"
+          size="large"
+        >
+          <el-option
+            v-for="(text, value) in own ? ownOptions : taskOptions"
+            :key="value"
+            :label="text"
+            :value="value"
+          >
+            <span>{{ text }}</span
+            ><span v-if="filter === value" class="check" aria-hidden="true"
+              >✓</span
+            >
+          </el-option>
+        </el-select>
+      </div>
       <template v-if="own">
-        <div>
-          <label for="own-status">申请状态</label>
-          <select id="own-status" v-model="ownStatus">
-            <option value="ALL">全部状态</option>
-            <option value="PENDING_REVIEW">待审批</option>
-            <option value="CONFIRMING">等待资源确认</option>
-            <option value="APPROVED">已通过</option>
-            <option value="REJECTED">已驳回</option>
-            <option value="WITHDRAWN">已撤回</option>
-            <option value="CANCELLING">正在释放占用</option>
-            <option value="EXPIRED">已超时</option>
-            <option value="RESOURCE_CONFLICT">资源冲突</option>
-          </select>
+        <div class="filter-field room-search">
+          <label for="room-keyword">教室编号</label>
+          <el-input
+            id="room-keyword"
+            v-model="roomKeyword"
+            size="large"
+            placeholder="例如 JA、101 或 JA101"
+            maxlength="64"
+            clearable
+          />
         </div>
-        <label for="submitted-from"
+        <label class="filter-field" for="submitted-from"
           >提交开始日期<input
             id="submitted-from"
             v-model="submittedFrom"
             type="date"
         /></label>
-        <label for="submitted-to"
+        <label class="filter-field" for="submitted-to"
           >提交结束日期<input
             id="submitted-to"
             v-model="submittedTo"
             type="date"
         /></label>
-        <el-button
-          @click="
-            ownStatus = 'ALL';
-            submittedFrom = '';
-            submittedTo = '';
-          "
+        <el-button type="primary" native-type="submit" :loading="busy"
+          >搜索</el-button
+        >
+        <el-button native-type="button" @click="clearFilters"
           >清除筛选</el-button
         >
       </template>
-      <div v-if="!own">
-        <label for="approval-filter">任务状态</label>
-        <select id="approval-filter" v-model="status">
-          <option value="PENDING">待处理</option>
-          <option value="PROCESSED">已处理</option>
-          <option value="INVALID">已失效</option>
-        </select>
-      </div>
-      <el-button :loading="busy" @click="load">刷新</el-button>
-    </div>
+      <el-button v-else :loading="busy" native-type="submit">刷新</el-button>
+    </form>
+    <p v-if="own && dateError" class="form-error" role="alert">
+      {{ dateError }}
+    </p>
+    <p v-if="!own && status === 'PENDING'" class="muted">
+      按教室使用时间由近到远排列。同一时间优先显示先提交的申请。
+    </p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="busy" role="status">正在加载…</p>
-    <p v-else-if="!error && !data.items.length">暂无符合条件的申请。</p>
+    <p v-else-if="!error && !data.items.length">
+      {{ own ? "没有符合条件的申请" : "暂无符合条件的任务" }}
+    </p>
     <div v-if="!error" class="approval-items">
       <article
         v-for="item in data.items"
@@ -176,11 +245,7 @@ async function withdraw(id: string) {
         class="approval-card"
       >
         <h2>{{ item.activity_name }}</h2>
-        <p>
-          {{ item.applicant_name_snapshot }} · {{ item.room_name_snapshot }}（{{
-            item.room_code
-          }}）
-        </p>
+        <p>{{ item.applicant_name_snapshot }} · {{ roomLabel(item) }}</p>
         <p>{{ time(item.starts_at) }} — {{ time(item.ends_at) }}</p>
         <p>用途：{{ item.purpose }}</p>
         <p>提交时间：{{ time(item.submitted_at) }}</p>
@@ -266,14 +331,53 @@ async function withdraw(id: string) {
   background: white;
   overflow-wrap: anywhere;
 }
-select {
-  margin-left: 8px;
-  padding: 8px;
+.filters {
+  align-items: flex-end;
+  padding: 16px;
+  background: white;
+  border: 1px solid #dce3ec;
+  border-radius: 10px;
+}
+.filter-field {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: #35475e;
+  flex: 1 1 165px;
+  min-width: 0;
+  max-width: 240px;
+}
+.room-search {
+  flex-basis: 225px;
+}
+.filters .el-button {
+  height: 40px;
+  margin: 0;
+}
+.filters :deep(.el-select__wrapper),
+.filters :deep(.el-input__wrapper),
+.filters .el-button {
+  border-radius: 8px;
+}
+.check {
+  float: right;
+  margin-left: 12px;
 }
 input[type="date"] {
-  padding: 8px;
-  margin-left: 8px;
-  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--el-border-color, #dce3ec);
+  padding: 0 12px;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
   box-sizing: border-box;
+}
+@media (max-width: 600px) {
+  .filter-field {
+    flex-basis: 100%;
+    max-width: none;
+  }
 }
 </style>

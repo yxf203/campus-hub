@@ -95,15 +95,19 @@ async function task(context: BrowserContext, app: string) {
   let found: { task_id: string } | undefined;
   await expect
     .poll(async () => {
-      const list = await (
-        await context.request.get(
-          `${base}/api/v1/m2/approval/tasks?pageSize=100`,
-        )
-      ).json();
-      found = list.items.find(
-        (item: { application_id: string }) => item.application_id === app,
-      );
-      return !!found;
+      // Older test runs may have more than one page of higher-priority tasks.
+      for (let page = 1; ; page++) {
+        const response = await context.request.get(
+          `${base}/api/v1/m2/approval/tasks?pageSize=100&page=${page}`,
+        );
+        expect(response.ok()).toBeTruthy();
+        const list = await response.json();
+        found = list.items.find(
+          (item: { application_id: string }) => item.application_id === app,
+        );
+        if (found || page * 100 >= list.total || !list.items.length)
+          return !!found;
+      }
     })
     .toBe(true);
   return found!.task_id;
@@ -118,14 +122,20 @@ async function notice(context: BrowserContext, type: string, object: string) {
   await expect
     .poll(
       async () => {
-        const list = await (
-          await context.request.get(`${base}/api/v1/notifications?pageSize=100`)
-        ).json();
-        found = list.items.find(
-          (item: { type: string; object_id: string }) =>
-            item.type === type && item.object_id === object,
-        );
-        return !!found;
+        // A reminder's occurrence time may precede newer messages in this reused test database.
+        for (let page = 1; ; page++) {
+          const response = await context.request.get(
+            `${base}/api/v1/notifications?pageSize=100&page=${page}`,
+          );
+          expect(response.ok()).toBeTruthy();
+          const list = await response.json();
+          found = list.items.find(
+            (item: { type: string; object_id: string }) =>
+              item.type === type && item.object_id === object,
+          );
+          if (found || page * 100 >= list.total || !list.items.length)
+            return !!found;
+        }
       },
       { timeout: 15000 },
     )
@@ -229,13 +239,23 @@ test("two reviewers, notifications, real M1 receipt and later booking cancellati
     expect(
       (await post(b, `/notifications/${assigned.id}/read`, {})).status(),
     ).toBe(404);
+    // Preserve other scenarios' tasks. This approval must remove exactly one from the inbox.
+    const otherTasks = Number(
+      sql(`SELECT count(*) FROM m2_approval_task t JOIN m2_approval_case c ON c.id=t.case_id
+        WHERE t.assignee_id=(SELECT assignee_id FROM m2_approval_task WHERE id='${second}')
+          AND t.id<>'${second}' AND t.status='PENDING' AND t.level=c.current_level
+          AND c.status='PENDING_REVIEW' AND c.deadline_at>now()`),
+    );
     await readAll(c);
     const secondPage = await c.newPage();
     await secondPage.goto("/app/notifications");
     await expect(secondPage.getByTestId("notification-dot")).toBeVisible();
-    await expect(
-      secondPage.getByRole("status").filter({ hasText: "未读通知：0 条" }),
-    ).toContainText(/待审批：[1-9]/);
+    const summary = secondPage
+      .getByRole("status")
+      .filter({ hasText: "未读通知" });
+    await expect(summary).toHaveText(
+      `未读通知：0 条 · 待审批：${otherTasks + 1} 项`,
+    );
     const card = secondPage
       .locator("article")
       .filter({ hasText: assigned.content })
@@ -275,8 +295,43 @@ test("two reviewers, notifications, real M1 receipt and later booking cancellati
     await secondPage.goto("/app/notifications");
     await readAll(c);
     await secondPage.getByRole("button", { name: "刷新通知" }).click();
-    await expect(secondPage.getByTestId("notification-dot")).toHaveCount(0);
+    await expect(summary).toHaveText(
+      `未读通知：0 条 · 待审批：${otherTasks} 项`,
+    );
+    await expect(secondPage.getByTestId("notification-dot")).toHaveCount(
+      otherTasks > 0 ? 1 : 0,
+    );
     const applicantPage = await a.newPage();
+    if (process.env.M2_TEST_REAL_M3 === "true") {
+      const csrf = await (await a.request.get(`${base}/api/v1/m3/csrf`)).json();
+      const title = "投影仪无法开机";
+      const report = await a.request.post(`${base}/api/v1/m3/work-orders`, {
+        headers: {
+          "X-M3-CSRF": csrf.token,
+          Origin: base,
+          "Idempotency-Key": randomUUID(),
+        },
+        data: {
+          roomCode: room,
+          title,
+          description: "仅供维修人员查看的补充描述",
+        },
+      });
+      expect(report.ok(), await report.text()).toBeTruthy();
+      const alert = await notice(a, "M2_RESERVATION_FAULT", app);
+      expect(alert.content).toContain(title);
+      expect(alert.content).toContain("预约仍有效");
+      expect(alert.target_path).toBe(`/app/m2/approval/applications/${app}`);
+      await applicantPage.goto(alert.target_path);
+      await expect(applicantPage.getByLabel("教室报修")).toContainText(title);
+      await expect(applicantPage.getByLabel("教室报修")).not.toContainText(
+        "补充描述",
+      );
+      await expect(
+        applicantPage.getByText(`A教学楼 · ${room}`, { exact: false }),
+      ).toBeVisible();
+      expect((await own(a, app)).application.approval_status).toBe("APPROVED");
+    }
     await applicantPage.goto("/app/notifications");
     await expect(applicantPage.getByTestId("notification-dot")).toBeVisible();
     const successCard = applicantPage
@@ -469,6 +524,9 @@ test("reminder, timeout and withdrawal produce real notices", async ({
       ).status(),
     ).toBe(200);
     await notice(b, "M2_TASK_WITHDRAWN", id);
+    const receipt = await notice(a, "M2_APPLICATION_WITHDRAWN", app);
+    expect(receipt.content).toContain(room);
+    expect(receipt.target_path).toBe(`/app/m2/approval/applications/${app}`);
     expect(sql(`SELECT status FROM m2_approval_task WHERE id='${id}'`)).toBe(
       "CANCELLED",
     );

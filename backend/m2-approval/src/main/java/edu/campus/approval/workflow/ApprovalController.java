@@ -22,8 +22,9 @@ public class ApprovalController {
     @GetMapping("/applications") public Object own(Principal p,@RequestParam(defaultValue="1") int page,
         @RequestParam(defaultValue="20") int pageSize,@RequestParam(defaultValue="ALL") String status,
         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate submittedFrom,
-        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate submittedTo) {
-        return service.own(p,page,pageSize,status,submittedFrom,submittedTo);
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate submittedTo,
+        @RequestParam(required=false) String roomKeyword) {
+        return service.own(p,page,pageSize,status,submittedFrom,submittedTo,roomKeyword);
     }
     @GetMapping("/applications/{id}") public Object ownDetail(Principal p,@PathVariable UUID id) { return service.ownDetail(p,id); }
     public record Withdrawal(UUID requestId,String reason) {}
