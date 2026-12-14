@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Campus M2 classroom application API",
-    "version": "0.2.0",
-    "description": "2026-10-25 已实现个人两页：权限发现、真实教室查询、申请提交、本人回执与请求键查证。用户授权本地实现；团队评审和共享环境部署待人工完成。沿用 identity Session/CSRF；不包含列表、审批或占用写入。",
+    "version": "0.3.0",
+    "description": "已有个人两页：权限发现、真实教室查询、申请提交、本人回执与请求键查证。第二阶段拟增加按楼逐小时查询和结构化冲突；楼宇字段依赖 M1 维护。我的申请列表/审批待办 API 见 docs/m2-approval-handover.md。M3 仅使用仓库已有公开契约；缺少或不可用的 M3 能力暂缓，不造替代接口。",
     "x-implementation-status": "implemented-locally-awaiting-human-review"
   },
   "servers": [
@@ -22,6 +22,10 @@
     },
     {
       "name": "m2-classrooms"
+    },
+    {
+      "name": "m2-classrooms-hourly-proposal",
+      "description": "第二阶段建议契约，双方确认后实现；楼宇字段依赖 M1。"
     },
     {
       "name": "m2-applications"
@@ -241,6 +245,31 @@
         }
       }
     },
+    "/classrooms/hourly": {
+      "get": {
+        "operationId": "searchM2ClassroomsHourly",
+        "tags": ["m2-classrooms-hourly-proposal"],
+        "summary": "按日期和教学楼查询逐小时整室申请状态",
+        "description": "第二阶段接口建议，按 M2 双方讨论的方案记录；楼宇数据依赖 M1 提供。按 Asia/Shanghai 自然日返回 24 个整点小时格及当前用户有权查看的房间。楼宇字段由 M1 主数据提供，不根据房间编号推导。待审申请不预占并显示可继续申请；实际预约、有效占用、停用和闭馆优先阻止申请。共享数据失败不得报空闲。",
+        "parameters": [
+          {"name":"date","in":"query","required":true,"schema":{"type":"string","format":"date"},"description":"Asia/Shanghai 自然日。"},
+          {"name":"buildingCode","in":"query","required":true,"schema":{"type":"string","enum":["JA","JB"]}},
+          {"name":"roomCode","in":"query","schema":{"type":"string","maxLength":64},"description":"可选精确房间编号，用于申请确认页复查已选房间。仍执行当前用户的数据范围检查。"},
+          {"name":"keyword","in":"query","schema":{"type":"string","maxLength":120}},
+          {"name":"expectedAttendees","in":"query","schema":{"type":"integer","minimum":1}},
+          {"name":"onlyAvailable","in":"query","schema":{"type":"boolean","default":false}},
+          {"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}},
+          {"name":"pageSize","in":"query","schema":{"type":"integer","minimum":1,"maximum":100,"default":20}}
+        ],
+        "responses": {
+          "200":{"description":"稳定分页的房间及小时格；onlyAvailable 仅保留 AVAILABLE 和仍可申请的 PENDING_APPLICATION 格。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HourlyClassroomPage"}}}},
+          "400":{"description":"日期、楼宇、筛选或分页参数非法。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "401":{"description":"未登录或会话失效。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "403":{"description":"M2 查询权限不足。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},
+          "503":{"description":"共享数据不可用；前端显示未知并禁用申请操作。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/applications": {
       "post": {
         "operationId": "createM2Application",
@@ -350,7 +379,7 @@
             }
           },
           "409": {
-            "description": "ROOM_UNAVAILABLE / IDEMPOTENCY_CONFLICT / DUPLICATE_ACTIVE_APPLICATION；明确拒绝不创建新申请。",
+            "description": "ROOM_UNAVAILABLE 可附 conflicts 说明阻止提交的时段及原因；IDEMPOTENCY_CONFLICT / DUPLICATE_ACTIVE_APPLICATION 不附 conflicts。明确拒绝且不创建新申请。",
             "content": {
               "application/json": {
                 "schema": {
@@ -526,8 +555,63 @@
           "requestId": {
             "type": "string",
             "format": "uuid"
+          },
+          "conflicts": {
+            "type": "array",
+            "description": "ROOM_UNAVAILABLE 可选字段；按时间排序，相邻同原因时段可合并。",
+            "items": {"$ref":"#/components/schemas/AvailabilityConflict"}
           }
         }
+      },
+      "AvailabilityConflict": {
+        "type":"object",
+        "required":["startsAt","endsAt","reasonCode"],
+        "properties":{
+          "startsAt":{"type":"string","format":"date-time"},
+          "endsAt":{"type":"string","format":"date-time"},
+          "reasonCode":{"$ref":"#/components/schemas/AvailabilityReason"}
+        }
+      },
+      "AvailabilityReason": {
+        "type":"string",
+        "enum":["ROOM_INACTIVE","POLICY_UNCONFIGURED","POLICY_DISABLED","CAPACITY_EXCEEDED","OUTSIDE_OPENING_HOURS","PERSONAL_BOOKING_CONFLICT","ROOM_OCCUPANCY_CONFLICT","MAINTENANCE_CONFLICT","PENDING_APPLICATION","PAST_TIME","CROSS_DAY_WINDOW"]
+      },
+      "HourlyClassroomPage": {
+        "type":"object",
+        "required":["items","page","pageSize","total","checkedAt"],
+        "properties":{
+          "items":{"type":"array","items":{"$ref":"#/components/schemas/HourlyClassroom"}},
+          "page":{"type":"integer"},"pageSize":{"type":"integer"},"total":{"type":"integer","minimum":0},
+          "checkedAt":{"type":"string","format":"date-time"}
+        }
+      },
+      "HourlyClassroom": {
+        "type":"object",
+        "required":["buildingCode","buildingName","roomCode","roomName","active","maxAttendees","slots"],
+        "properties":{
+          "buildingCode":{"type":"string","enum":["JA","JB"]},
+          "buildingName":{"type":"string","enum":["A教学楼","智华楼"]},
+          "roomCode":{"type":"string"},"roomName":{"type":"string"},"active":{"type":"boolean"},
+          "maxAttendees":{"type":"integer","minimum":1,"nullable":true,"description":"M2 人工核定申请人数上限，不是物理容量。"},
+          "slots":{"type":"array","minItems":24,"maxItems":24,"items":{"$ref":"#/components/schemas/HourlyAvailabilitySlot"}}
+        }
+      },
+      "HourlyAvailabilitySlot": {
+        "type":"object",
+        "required":["startsAt","endsAt","status","reasonCodes","pendingApplications"],
+        "properties":{
+          "startsAt":{"type":"string","format":"date-time","description":"Asia/Shanghai 整点。"},
+          "endsAt":{"type":"string","format":"date-time"},
+          "status":{"type":"string","enum":["AVAILABLE","PENDING_APPLICATION","BOOKED","UNAVAILABLE"]},
+          "reasonCodes":{"type":"array","items":{"$ref":"#/components/schemas/AvailabilityReason"}},
+          "pendingApplications":{"type":"array","items":{"$ref":"#/components/schemas/PendingApplicationWindow"}}
+        }
+      },
+      "PendingApplicationWindow": {
+        "type":"object",
+        "required":["startsAt","endsAt"],
+        "properties":{"startsAt":{"type":"string","format":"date-time"},"endsAt":{"type":"string","format":"date-time"}},
+        "description":"只提供重叠时段，不暴露申请编号、申请人或用途。"
       },
       "ApplicationInput": {
         "type": "object",

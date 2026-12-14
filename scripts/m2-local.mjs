@@ -47,15 +47,16 @@ COMMIT;`,{username,by});
 function fixtures() {
   if(!['campus_test','campus_e2e'].includes(database)) throw new Error('Synthetic fixtures require campus_test or campus_e2e, never campus');
   const code='E2E-M2-'+randomUUID().slice(0,8);
+  const closed='E2E-CLOSED-'+randomUUID().slice(0,8);
   sql(String.raw`BEGIN;
-INSERT INTO m1_room(room_code,name) VALUES (:'room','M2 合成浏览器测试教室'),(:'room'||'-closed','M2 未配置测试教室');
+INSERT INTO m1_room(room_code,name,building_code) VALUES (:'room','M2 合成浏览器测试教室','JA'),(:'closed','M2 未配置测试教室','JA');
 INSERT INTO m1_opening_hour(room_code,day_of_week,opens_at,closes_at)
-SELECT code,n,'07:00','22:00' FROM (VALUES (:'room'),(:'room'||'-closed')) rooms(code) CROSS JOIN generate_series(1,7) n;
+SELECT code,n,'07:00','22:00' FROM (VALUES (:'room'),(:'closed')) rooms(code) CROSS JOIN generate_series(1,7) n;
 INSERT INTO m2_room_policy(room_code,enabled,max_attendees,verification_source,verified_by,verified_at)
 VALUES (:'room',true,30,'Synthetic automated fixture; not a real classroom capacity','automated-e2e',now());
-COMMIT;`,{room:code});
+COMMIT;`,{room:code,closed});
   grant('member','isolated-e2e-fixture');
-  return code;
+  return {room:code,closed};
 }
 try {
   if(command==='grant') { grant(required('username'),required('assigned-by')); console.log('Granted only M2 query/create/self-read on '+database+'. No M1 role changed.'); }
@@ -69,8 +70,8 @@ VALUES (:'target_room_code',true,:max,:'source',:'by',now());
 COMMIT;`,{room:required('room-code'),max,source:required('source'),by:required('verified-by')});
     console.log('New M2 policy recorded with provenance. Existing policies are never silently overwritten.');
   } else if(command==='browser') {
-    const room=fixtures(); const nodeDir=path.dirname(process.execPath);
-    const testEnv={...env,PATH:nodeDir+path.delimiter+env.PATH,M2_E2E_ROOM:room};
+    const fixture=fixtures(); const nodeDir=path.dirname(process.execPath);
+    const testEnv={...env,PATH:nodeDir+path.delimiter+env.PATH,M2_E2E_ROOM:fixture.room,M2_E2E_CLOSED_ROOM:fixture.closed};
     if(options['base-url']) testEnv.E2E_BASE_URL=options['base-url'];
     const cache=path.join(root,'.local/playwright');if(fs.existsSync(cache)&&!testEnv.PLAYWRIGHT_BROWSERS_PATH)testEnv.PLAYWRIGHT_BROWSERS_PATH=cache;
     const result=spawnSync(process.execPath,[path.join(root,'frontend/node_modules/@playwright/test/cli.js'),'test'],{cwd:path.join(root,'frontend'),env:testEnv,stdio:'inherit'});

@@ -53,6 +53,7 @@ class M2IntegrationTest {
     }
     void room(String code,String department,boolean policy) {
         owner.update("INSERT INTO m1_room(room_code,name,department_code) VALUES (?,'M2 测试教室',?)",code,department);
+        owner.update("UPDATE m1_room SET building_code='JA' WHERE room_code=?",code);
         owner.update("INSERT INTO m1_opening_hour(room_code,day_of_week,opens_at,closes_at) SELECT ?,n,'07:00','22:00' FROM generate_series(1,7) n",code);
         if(policy) owner.update("INSERT INTO m2_room_policy(room_code,enabled,max_attendees,verification_source,verified_by,verified_at) VALUES (?,true,30,'synthetic test fixture, not real capacity','automated-test',now())",code);
     }
@@ -75,11 +76,18 @@ class M2IntegrationTest {
         data.put("purpose","软件过程课程测试用途");data.put("expectedAttendees",12);data.put("remarks","");return data;
     }
     HttpResponse<String> post(Map<String,Object> data,String key) throws Exception { return req("POST","/api/v1/m2/applications",json.writeValueAsString(data),token,key); }
+    void assertSameInstant(String expected,String actual) {
+        assertEquals(OffsetDateTime.parse(expected).toInstant(),OffsetDateTime.parse(actual).toInstant());
+    }
     HttpResponse<String> query(String code,String extra) throws Exception {
         return req("GET","/api/v1/m2/classrooms?roomCode="+code+"&startsAt="+URLEncoder.encode(start,StandardCharsets.UTF_8)+"&endsAt="+URLEncoder.encode(end,StandardCharsets.UTF_8)+extra,null,null,null);
     }
     JsonNode firstRoom(String extra) throws Exception {
         var result=query(room,extra);assertEquals(200,result.statusCode(),result.body());return json.readTree(result.body()).get("items").get(0);
+    }
+    HttpResponse<String> hourly(String building,String code,String extra) throws Exception {
+        return req("GET","/api/v1/m2/classrooms/hourly?date="+start.substring(0,10)+"&buildingCode="+building
+            +(code==null?"":"&roomCode="+URLEncoder.encode(code,StandardCharsets.UTF_8))+extra,null,null,null);
     }
     @Test void queryUsesRealResourceAndConfiguredLimit() throws Exception {
         var result=firstRoom("&expectedAttendees=30");
@@ -87,6 +95,61 @@ class M2IntegrationTest {
         assertFalse(result.has("availableSeats"));assertFalse(result.has("userId"));
         assertTrue(firstRoom("&expectedAttendees=31").get("reasons").toString().contains("CAPACITY_EXCEEDED"));
         assertEquals(0,json.readTree(query(room,"&expectedAttendees=31&onlyAvailable=true").body()).get("total").asInt());
+    }
+    @Test void hourlyQueryReturnsScopedSlotsAndPrioritizesRealOccupancyOverPending() throws Exception {
+        String date=start.substring(0,10);
+        long otherApplicant=owner.queryForObject("SELECT id FROM iam_user WHERE username='member'",Long.class);
+        UUID applicationId=UUID.randomUUID();
+        owner.update("""
+            INSERT INTO m2_application(id,application_no,applicant_id,applicant_name_snapshot,room_code,room_name_snapshot,
+              max_attendees_snapshot,starts_at,ends_at,activity_name,purpose,expected_attendees,request_key,request_hash)
+            VALUES (?,? ,?,'Synthetic applicant',?,'M2 测试教室',30,?::timestamptz,?::timestamptz,'Test','Synthetic test',12,?,'%s')
+            """.formatted("a".repeat(64)),applicationId,"M2-"+applicationId.toString().replace("-","").toUpperCase(Locale.ROOT),
+            otherApplicant,room,date+"T09:00:00+08:00",date+"T11:00:00+08:00",UUID.randomUUID());
+        owner.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES (?,?,'NONE')",room+"-hourly",room);
+        owner.update("""
+            INSERT INTO m1_booking(user_id,username,display_name,room_code,seat_code,starts_at,ends_at,status)
+            VALUES (?,?, 'Synthetic',?,?,?::timestamptz,?::timestamptz,'RESERVED')
+            """,otherApplicant,"member",room,room+"-hourly",date+"T10:00:00+08:00",date+"T11:00:00+08:00");
+
+        var response=hourly("JA",room,"");assertEquals(200,response.statusCode(),response.body());
+        var value=json.readTree(response.body());var item=value.get("items").get(0);var slots=item.get("slots");
+        assertEquals(24,slots.size());assertEquals("JA",item.get("buildingCode").asText());
+        assertEquals("PENDING_APPLICATION",slots.get(9).get("status").asText());
+        assertEquals(1,slots.get(9).get("pendingApplications").size());
+        assertFalse(slots.get(9).get("pendingApplications").get(0).has("applicantId"));
+        assertEquals("BOOKED",slots.get(10).get("status").asText());
+        assertTrue(slots.get(10).get("reasonCodes").toString().contains("PERSONAL_BOOKING_CONFLICT"));
+        assertEquals("UNAVAILABLE",slots.get(6).get("status").asText());
+        assertTrue(slots.get(6).get("reasonCodes").toString().contains("OUTSIDE_OPENING_HOURS"));
+        assertEquals("UNAVAILABLE",slots.get(23).get("status").asText());
+        assertEquals(0,json.readTree(hourly("JB",room,"").body()).get("total").asInt());
+        assertEquals(200,hourly("JA",room,"&onlyAvailable=true&pageSize=1").statusCode());
+    }
+    @Test void unavailableSubmissionReturnsSortedMergedHourlyConflicts() throws Exception {
+        String date=start.substring(0,10);long otherApplicant=owner.queryForObject("SELECT id FROM iam_user WHERE username='member'",Long.class);
+        for(int hour=9;hour<=10;hour++) {
+            String seat=room+"-conflict-"+hour;
+            owner.update("INSERT INTO m1_seat(seat_code,room_code,outlet_type) VALUES (?,?,'NONE')",seat,room);
+            owner.update("""
+                INSERT INTO m1_booking(user_id,username,display_name,room_code,seat_code,starts_at,ends_at,status)
+                VALUES (?,?, 'Synthetic',?,?,?::timestamptz,?::timestamptz,'RESERVED')
+                """,otherApplicant,"member",room,seat,date+"T"+String.format("%02d:00:00+08:00",hour),
+                date+"T"+String.format("%02d:00:00+08:00",hour+1));
+        }
+        owner.update("""
+            INSERT INTO m1_occupancy_block(source,source_id,source_version,room_code,state,starts_at,ends_at,reason)
+            VALUES ('M3',?,1,?,'ACTIVE',?::timestamptz,?::timestamptz,'synthetic test conflict')
+            """,room+"-conflict",room,date+"T11:00:00+08:00",date+"T12:00:00+08:00");
+        var draft=input();draft.put("endsAt",date+"T12:00:00+08:00");
+        var response=post(draft,UUID.randomUUID().toString());assertEquals(409,response.statusCode(),response.body());
+        var body=json.readTree(response.body());assertEquals("ROOM_UNAVAILABLE",body.get("code").asText());
+        var conflicts=body.get("conflicts");assertEquals(2,conflicts.size());
+        assertEquals("PERSONAL_BOOKING_CONFLICT",conflicts.get(0).get("reasonCode").asText());
+        assertSameInstant(date+"T09:00:00+08:00",conflicts.get(0).get("startsAt").asText());
+        assertSameInstant(date+"T11:00:00+08:00",conflicts.get(0).get("endsAt").asText());
+        assertEquals("MAINTENANCE_CONFLICT",conflicts.get(1).get("reasonCode").asText());
+        assertSameInstant(date+"T11:00:00+08:00",conflicts.get(1).get("startsAt").asText());
     }
     @Test void applicationAndEventPersistWithoutChangingM1() throws Exception {
         long before=owner.queryForObject("SELECT count(*) FROM m1_occupancy_block",Long.class);

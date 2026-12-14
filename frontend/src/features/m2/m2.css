@@ -109,6 +109,110 @@
   color: #157247;
   font-weight: 600;
 }
+.m2-hourly-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 18px 0;
+  color: #334155;
+  font-size: 14px;
+}
+.m2-hourly-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.m2-hourly-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+}
+.m2-hourly-legend i.available {
+  background: #dcfce7;
+}
+.m2-hourly-legend i.pending {
+  background: #fef3c7;
+}
+.m2-hourly-legend i.booked {
+  background: #fee2e2;
+}
+.m2-hourly-legend i.unavailable {
+  background: #e2e8f0;
+}
+.m2-hourly-room {
+  padding: 18px;
+}
+.m2-hourly-room-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.m2-hourly-room-heading h2 {
+  margin: 0 0 6px;
+}
+.m2-hourly-room-heading p {
+  margin: 0;
+  color: #64748b;
+}
+.m2-repair-badge {
+  flex: 0 0 auto;
+  color: #7c3e00;
+  font-weight: 700;
+}
+.m2-hourly-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(56px, 1fr));
+  gap: 6px;
+  margin-top: 16px;
+}
+.m2-hour-slot {
+  min-height: 64px;
+  padding: 6px 3px;
+  border: 1px solid #94a3b8;
+  border-radius: 7px;
+  color: #1e293b;
+  font: inherit;
+  cursor: pointer;
+}
+.m2-hour-slot strong,
+.m2-hour-slot small {
+  display: block;
+}
+.m2-hour-slot small {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.m2-hour-slot.is-available {
+  background: #dcfce7;
+}
+.m2-hour-slot.is-pending_application {
+  background: #fef3c7;
+}
+.m2-hour-slot.is-booked {
+  background: #fee2e2;
+}
+.m2-hour-slot.is-unavailable {
+  background: #e2e8f0;
+}
+.m2-hour-slot.is-selected {
+  outline: 3px solid #2563eb;
+  outline-offset: 1px;
+}
+.m2-hour-slot:disabled {
+  cursor: not-allowed;
+}
+.m2-hour-slot:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.m2-hourly-rooms {
+  display: grid;
+  gap: 12px;
+}
 .m2-receipt {
   display: grid;
   grid-template-columns: 130px 1fr;
@@ -135,6 +239,12 @@
   .m2-grid,
   .m2-cards {
     grid-template-columns: 1fr;
+  }
+  .m2-hourly-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .m2-hourly-room-heading {
+    flex-direction: column;
   }
   .m2-panel {
     padding: 18px;

@@ -4,6 +4,9 @@ import type {
   ApplicationReceipt,
   ClassroomPage,
   ClassroomQuery,
+  HourlyClassroomPage,
+  HourlyClassroomQuery,
+  FaultAdvisory,
 } from "./types";
 export async function getM2Access() {
   return (await api.get<{ permissions: string[] }>("/m2/access")).data;
@@ -14,6 +17,34 @@ export async function findClassrooms(
 ) {
   return (await api.get<ClassroomPage>("/m2/classrooms", { params, signal }))
     .data;
+}
+export async function findClassroomsHourly(
+  params: HourlyClassroomQuery,
+  signal?: AbortSignal,
+) {
+  return (
+    await api.get<HourlyClassroomPage>("/m2/classrooms/hourly", {
+      params,
+      signal,
+    })
+  ).data;
+}
+export async function getFaultAdvisories(
+  roomCodes: string[],
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  for (const roomCode of [...new Set(roomCodes)])
+    params.append("roomCode", roomCode);
+  if (!roomCodes.length) return [] as FaultAdvisory[];
+  return (
+    await api.get<FaultAdvisory[]>(
+      `/m3/fault-advisories?${params.toString()}`,
+      {
+        signal,
+      },
+    )
+  ).data;
 }
 export async function submitApplication(input: ApplicationInput, key: string) {
   return (

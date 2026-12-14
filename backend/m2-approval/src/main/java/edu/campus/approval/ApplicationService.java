@@ -49,7 +49,10 @@ public class ApplicationService {
         var rooms=classrooms.search(user,input.startsAt(),input.endsAt(),"",input.roomCode(),input.expectedAttendees(),false,1,1).items();
         if(rooms.isEmpty()) throw new M2Exception(404,"ROOM_NOT_FOUND","教室不存在或不在可申请范围内");
         var room=rooms.getFirst();
-        if(!room.availability().equals("AVAILABLE")) throw new M2Exception(409,"ROOM_UNAVAILABLE","教室当前不可申请，请返回查询页刷新状态："+String.join(", ",room.reasons()));
+        if(!room.availability().equals("AVAILABLE")) {
+            var conflicts=classrooms.conflicts(user,input.startsAt(),input.endsAt(),input.roomCode(),input.expectedAttendees());
+            throw new M2Exception(409,"ROOM_UNAVAILABLE","所选时段当前不可申请，请查看冲突时段并刷新查询结果",conflicts);
+        }
         if(Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM m2_application WHERE applicant_id=? AND room_code=? AND starts_at=? AND ends_at=?
                 AND status IN ('PENDING_REVIEW','CONFIRMING','APPROVED'))

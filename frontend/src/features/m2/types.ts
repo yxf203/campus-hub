@@ -23,6 +23,55 @@ export interface ClassroomPage {
   total: number;
   checkedAt: string;
 }
+export type HourlyStatus =
+  "AVAILABLE" | "PENDING_APPLICATION" | "BOOKED" | "UNAVAILABLE";
+export interface PendingApplicationWindow {
+  startsAt: string;
+  endsAt: string;
+}
+export interface HourlyAvailabilitySlot {
+  startsAt: string;
+  endsAt: string;
+  status: HourlyStatus;
+  reasonCodes: string[];
+  pendingApplications: PendingApplicationWindow[];
+}
+export interface HourlyClassroom {
+  buildingCode: "JA" | "JB";
+  buildingName: string;
+  roomCode: string;
+  roomName: string;
+  active: boolean;
+  maxAttendees: number | null;
+  slots: HourlyAvailabilitySlot[];
+}
+export interface HourlyClassroomQuery {
+  date: string;
+  buildingCode: "JA" | "JB";
+  roomCode?: string;
+  keyword?: string;
+  expectedAttendees?: number;
+  onlyAvailable?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+export interface HourlyClassroomPage {
+  items: HourlyClassroom[];
+  page: number;
+  pageSize: number;
+  total: number;
+  checkedAt: string;
+}
+export interface FaultAdvisory {
+  roomCode: string;
+  faultSummary: string;
+  reportedAt: string;
+}
+export interface AvailabilityConflict {
+  startsAt: string;
+  endsAt: string;
+  reasonCode: string;
+}
 export interface ApplicationInput {
   roomCode: string;
   startsAt: string;
