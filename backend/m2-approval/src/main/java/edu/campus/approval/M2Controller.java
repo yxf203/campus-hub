@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.security.Principal;
 import java.time.OffsetDateTime;
+import java.time.LocalDate;
 import java.util.*;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +25,14 @@ public class M2Controller {
         @RequestParam(required=false) Integer expectedAttendees,@RequestParam(defaultValue="false") boolean onlyAvailable,
         @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int pageSize) {
         return classrooms.search(access.require(principal,"m2:classroom:read"),startsAt,endsAt,keyword,roomCode,expectedAttendees,onlyAvailable,page,pageSize);
+    }
+    @GetMapping("/classrooms/hourly") public HourlyClassroomPage classroomsHourly(Principal principal,
+        @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,@RequestParam String buildingCode,
+        @RequestParam(defaultValue="") String roomCode,@RequestParam(defaultValue="") String keyword,
+        @RequestParam(required=false) Integer expectedAttendees,
+        @RequestParam(defaultValue="false") boolean onlyAvailable,@RequestParam(defaultValue="1") int page,
+        @RequestParam(defaultValue="20") int pageSize) {
+        return classrooms.searchHourly(access.require(principal,"m2:classroom:read"),date,buildingCode,roomCode,keyword,expectedAttendees,onlyAvailable,page,pageSize);
     }
     @PostMapping("/applications") public ResponseEntity<Application> submit(Principal principal,
         @RequestHeader("Idempotency-Key") String requestKey,@RequestBody ApplicationInput input,HttpServletRequest request) {

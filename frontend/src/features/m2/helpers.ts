@@ -7,6 +7,9 @@ export const reasonLabels: Record<string, string> = {
   PERSONAL_BOOKING_CONFLICT: "存在个人座位预约",
   ROOM_OCCUPANCY_CONFLICT: "存在整教室占用",
   MAINTENANCE_CONFLICT: "存在维修占用",
+  PENDING_APPLICATION: "有其他整教室申请待审批，仍可申请",
+  PAST_TIME: "该时段已过去",
+  CROSS_DAY_WINDOW: "当前不支持跨日申请",
 };
 export const statusLabels: Record<string, string> = {
   PENDING_REVIEW: "待审批",

@@ -34,7 +34,10 @@ describe("M2 rules", () => {
     expect(isUuid(["x"])).toBe(false);
   });
   it("explains every server availability reason", () => {
-    expect(Object.keys(reasonLabels)).toHaveLength(8);
+    expect(Object.keys(reasonLabels)).toHaveLength(11);
     expect(reasonLabels.PERSONAL_BOOKING_CONFLICT).toContain("个人");
+    expect(reasonLabels.PENDING_APPLICATION).toContain("仍可申请");
+    expect(reasonLabels.PAST_TIME).toContain("已过去");
+    expect(reasonLabels.CROSS_DAY_WINDOW).toContain("跨日");
   });
 });

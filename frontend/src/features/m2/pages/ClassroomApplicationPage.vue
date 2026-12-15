@@ -4,6 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import {
   findClassrooms,
+  findClassroomsHourly,
+  getFaultAdvisories,
   getApplication,
   recoverApplication,
   submitApplication,
@@ -21,11 +23,26 @@ import {
   confirmReservation,
   reservationTime,
 } from "../../../shared/confirmReservation";
-import type { ApplicationInput, ApplicationReceipt, Classroom } from "../types";
+import type {
+  ApplicationInput,
+  ApplicationReceipt,
+  AvailabilityConflict,
+  FaultAdvisory,
+} from "../types";
 import "../m2.css";
 const route = useRoute();
 const router = useRouter();
 const access = useM2Access();
+type ApplicationRoom = {
+  roomCode: string;
+  name: string;
+  availability: "AVAILABLE" | "UNAVAILABLE";
+  reasons: string[];
+  maxAttendees: number | null;
+  buildingCode?: string;
+  buildingName?: string;
+  pendingApplications: { startsAt: string; endsAt: string }[];
+};
 function textQuery(key: string) {
   return typeof route.query[key] === "string"
     ? (route.query[key] as string)
@@ -40,7 +57,10 @@ const input = reactive<ApplicationInput>({
   expectedAttendees: Number(textQuery("attendees")) || 1,
   remarks: "",
 });
-const room = ref<Classroom | null>(null);
+const room = ref<ApplicationRoom | null>(null);
+const roomFaults = ref<FaultAdvisory[]>([]);
+const repairUnavailable = ref(false);
+const conflicts = ref<AvailabilityConflict[]>([]);
 const receipt = ref<ApplicationReceipt | null>(null);
 const busy = ref(false);
 const reviewing = ref(false);
@@ -72,14 +92,80 @@ async function checkRoom() {
     error.value = "请从教室查询页选择教室和时段后进入。";
     return;
   }
-  const result = await findClassrooms({
-    roomCode: input.roomCode,
-    startsAt: input.startsAt,
-    endsAt: input.endsAt,
-    pageSize: 1,
-  });
-  room.value = result.items[0] ?? null;
-  if (!room.value) error.value = "教室不存在或不在您的可申请范围内。";
+  const buildingCode = textQuery("buildingCode");
+  const date = textQuery("date") || input.startsAt.slice(0, 10);
+  if (buildingCode === "JA" || buildingCode === "JB") {
+    const result = await findClassroomsHourly({
+      date,
+      buildingCode,
+      roomCode: input.roomCode,
+      expectedAttendees: input.expectedAttendees,
+    });
+    const selected = result.items.find(
+      (item) => item.roomCode === input.roomCode,
+    );
+    if (!selected) {
+      room.value = null;
+      error.value = "教室不存在或不在您的可申请范围内。";
+      return;
+    }
+    const selectedStart = Date.parse(input.startsAt);
+    const selectedEnd = Date.parse(input.endsAt);
+    const overlapping = selected.slots.filter(
+      (slot) =>
+        Date.parse(slot.startsAt) < selectedEnd &&
+        Date.parse(slot.endsAt) > selectedStart,
+    );
+    const reasons = [
+      ...new Set(
+        overlapping
+          .flatMap((slot) => slot.reasonCodes)
+          .filter((code) => code !== "PENDING_APPLICATION"),
+      ),
+    ];
+    const blocked = overlapping.some(
+      (slot) => slot.status === "BOOKED" || slot.status === "UNAVAILABLE",
+    );
+    const pendingApplications = overlapping
+      .filter((slot) => slot.status === "PENDING_APPLICATION")
+      .flatMap((slot) => slot.pendingApplications)
+      .filter(
+        (item, index, all) =>
+          all.findIndex(
+            (other) =>
+              other.startsAt === item.startsAt && other.endsAt === item.endsAt,
+          ) === index,
+      );
+    room.value = {
+      roomCode: selected.roomCode,
+      name: selected.roomName,
+      availability: blocked ? "UNAVAILABLE" : "AVAILABLE",
+      reasons,
+      maxAttendees: selected.maxAttendees,
+      buildingCode: selected.buildingCode,
+      buildingName: selected.buildingName,
+      pendingApplications,
+    };
+  } else {
+    const result = await findClassrooms({
+      roomCode: input.roomCode,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      pageSize: 1,
+    });
+    const selected = result.items[0];
+    room.value = selected ? { ...selected, pendingApplications: [] } : null;
+    if (!room.value) error.value = "教室不存在或不在您的可申请范围内。";
+  }
+  if (room.value) {
+    try {
+      roomFaults.value = await getFaultAdvisories([room.value.roomCode]);
+      repairUnavailable.value = false;
+    } catch {
+      roomFaults.value = [];
+      repairUnavailable.value = true;
+    }
+  }
 }
 async function recover() {
   if (!isUuid(key.value)) {
@@ -102,6 +188,7 @@ async function recover() {
 async function send() {
   if (busy.value || reviewing.value || !canCreate.value) return;
   error.value = "";
+  conflicts.value = [];
   const newSubmission = !pendingInput.value;
   if (!pendingInput.value) {
     if (
@@ -129,6 +216,7 @@ async function send() {
     const draft = pendingInput.value!;
     const accepted = await confirmReservation("确认整教室申请", [
       `教室：${room.value?.name ?? draft.roomCode}（${draft.roomCode}）`,
+      `教学楼：${room.value?.buildingName && room.value.buildingCode ? `${room.value.buildingName}（${room.value.buildingCode}）` : "楼宇信息暂不可用"}`,
       `开始：${reservationTime(draft.startsAt)}`,
       `结束：${reservationTime(draft.endsAt)}（北京时间）`,
       `时长：${(Date.parse(draft.endsAt) - Date.parse(draft.startsAt)) / 3600000} 小时`,
@@ -136,6 +224,16 @@ async function send() {
       `申请用途：${draft.purpose}`,
       `预计人数：${draft.expectedAttendees} 人`,
       `备注：${draft.remarks || "无"}`,
+      ...(room.value?.pendingApplications.map(
+        (item) =>
+          `已有其他申请待审：${displayTime(item.startsAt)}–${displayTime(item.endsAt)}（你仍可提交）`,
+      ) ?? []),
+      ...roomFaults.value.map((item) => `未解决报修：${item.faultSummary}`),
+      ...(repairUnavailable.value
+        ? [
+            "报修信息暂时无法查询，当前报修状态未知；可继续申请，提交不会因普通报修自动停用。",
+          ]
+        : []),
       "提交后进入审批，审批通过并完成资源确认后预约才最终成立。",
     ]);
     if (!accepted) {
@@ -159,7 +257,36 @@ async function send() {
   } catch (e) {
     const status = axios.isAxiosError(e) ? e.response?.status : undefined;
     const code = axios.isAxiosError(e) ? e.response?.data?.code : undefined;
-    if (
+    if (status === 409 && code === "ROOM_UNAVAILABLE") {
+      const payload = axios.isAxiosError(e) ? e.response?.data : undefined;
+      conflicts.value = Array.isArray(payload?.conflicts)
+        ? payload.conflicts
+        : [];
+      pendingInput.value = null;
+      key.value = "";
+      unknown.value = false;
+      await router.replace({
+        path: "/app/m2/apply",
+        query: {
+          roomCode: input.roomCode,
+          buildingCode: textQuery("buildingCode"),
+          buildingName: textQuery("buildingName"),
+          date: textQuery("date"),
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          attendees: input.expectedAttendees.toString(),
+        },
+      });
+      try {
+        await checkRoom();
+      } catch {
+        /* Keep the confirmed server conflict visible if refresh also fails. */
+      }
+      error.value = errorMessage(
+        e,
+        "所选时段已发生变化，请查看冲突并重新查询。",
+      );
+    } else if (
       status &&
       [400, 401, 403, 404, 409].includes(status) &&
       code !== "IDEMPOTENCY_CONFLICT"
@@ -171,6 +298,9 @@ async function send() {
         path: "/app/m2/apply",
         query: {
           roomCode: input.roomCode,
+          buildingCode: textQuery("buildingCode"),
+          buildingName: textQuery("buildingName"),
+          date: textQuery("date"),
           startsAt: input.startsAt,
           endsAt: input.endsAt,
         },
@@ -212,6 +342,23 @@ onMounted(async () => {
     </p>
     <p v-if="loading" role="status">正在读取教室或申请回执…</p>
     <p v-if="error" role="alert" class="m2-error">{{ error }}</p>
+    <section
+      v-if="conflicts.length"
+      class="m2-warning"
+      aria-label="提交冲突时段"
+    >
+      <h2>请调整申请时段</h2>
+      <ul>
+        <li
+          v-for="item in conflicts"
+          :key="`${item.startsAt}:${item.endsAt}:${item.reasonCode}`"
+        >
+          {{ displayTime(item.startsAt) }}–{{ displayTime(item.endsAt) }}：{{
+            reasonLabels[item.reasonCode] ?? item.reasonCode
+          }}
+        </li>
+      </ul>
+    </section>
     <section v-if="receipt" class="m2-panel" aria-label="申请回执">
       <h2>申请已提交</h2>
       <p role="status">
@@ -271,7 +418,13 @@ onMounted(async () => {
       </div>
     </section>
     <form v-else-if="!loading && room" class="m2-panel" @submit.prevent="send">
-      <h2>{{ room.name }}（{{ room.roomCode }}）</h2>
+      <h2>
+        {{
+          room.buildingName
+            ? `${room.buildingName}（${room.buildingCode}）· `
+            : ""
+        }}{{ room.name }}（{{ room.roomCode }}）
+      </h2>
       <p v-if="validWindow">
         {{ displayTime(input.startsAt) }} —
         {{ displayTime(input.endsAt) }}（北京时间）
@@ -282,6 +435,43 @@ onMounted(async () => {
           {{ reasonLabels[reason] ?? reason }}
         </li>
       </ul>
+      <section
+        v-if="room.pendingApplications.length"
+        class="m2-warning"
+        aria-label="其他申请待审批"
+      >
+        <p>
+          所选时段有其他整教室申请待审批；仍可提交，最终同一时段只能有一份整教室预约生效。
+        </p>
+        <ul>
+          <li
+            v-for="item in room.pendingApplications"
+            :key="`${item.startsAt}:${item.endsAt}`"
+          >
+            重叠时段：{{ displayTime(item.startsAt) }}–{{
+              displayTime(item.endsAt)
+            }}
+          </li>
+        </ul>
+      </section>
+      <section
+        v-if="roomFaults.length"
+        class="m2-warning"
+        aria-label="教室报修信息"
+      >
+        <p>该教室有未解决报修，报修默认不影响申请：</p>
+        <ul>
+          <li
+            v-for="item in roomFaults"
+            :key="`${item.reportedAt}:${item.faultSummary}`"
+          >
+            {{ item.faultSummary }}（{{ displayTime(item.reportedAt) }}）
+          </li>
+        </ul>
+      </section>
+      <p v-else-if="repairUnavailable" class="m2-warning" role="status">
+        报修信息暂时无法查询，当前状态未知；这不会阻止正常申请。
+      </p>
       <p v-if="!canCreate" role="alert" class="m2-error">
         您没有提交申请的权限，请联系 M2 负责人。
       </p>

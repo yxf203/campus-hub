@@ -27,7 +27,8 @@ public class SecurityConfig {
             .requestMatchers("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/system/health","/api/v1/system/version").permitAll()
             .requestMatchers("/api/v1/auth/me").hasAuthority("workspace:read")
             .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/m2/access","/api/v1/m2/classrooms",
-                "/api/v1/m2/applications/by-request/{key}","/api/v1/m2/applications/{id}").hasAuthority("workspace:read")
+                "/api/v1/m2/classrooms/hourly","/api/v1/m2/applications/by-request/{key}",
+                "/api/v1/m2/applications/{id}").hasAuthority("workspace:read")
             .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/m2/applications").hasAuthority("workspace:read")
             .anyRequest().denyAll());
         http.exceptionHandling(errors->errors

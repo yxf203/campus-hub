@@ -4,6 +4,16 @@
 
 # 两级审批开发与交接
 
+最新页面 1、2 复验（2026-12-15）：基于 `origin/main` 的 `2106fef` 完成同步；M1 共享楼宇字段来自 main 的 V017。后端完整 verify 148 项通过，空白隔离数据库 V001–V019 全量迁移成功，前端 52 项单测及格式、类型、构建通过，M2 Playwright 16 项通过。复验发现并修复共享 API 客户端将 M1 `/m1/me` 的 401 误判为中央登录过期的问题；远程 PR 检查和组员人工评审仍待 GitHub 实际结果。
+
+## 页面 1、2 的 M2 增量 · 2026-12-09
+
+当前实现新增逐小时房间查询契约与 API，支持按 `buildingCode`、可选 `roomCode`、日期、关键字和人数查询。返回状态、原因码及重叠待审时段。最新 `main` 的 `V017__shared_room_buildings.sql` 已提供 `campus_building`、`m1_room.building_code` 和 `v_m1_m2_room` 中的楼宇代码/名称；M2 使用该共享迁移，不附带重复楼宇迁移。房间归属由 M1 主数据维护。
+
+申请确认页复查精确房间及所选日期，提交仍按服务端房间主数据检查整段可用性。`ROOM_UNAVAILABLE` 返回 `conflicts[]`，同原因相邻小时合并后按开始时间排序。报修摘要使用 M3 现有公开接口；不可达时显示状态未知。
+
+验证记录（2026-12-14）：同步最新 main 前，全库迁移链在两个全新隔离库成功到当时的 V017；后端完整 verify 144 项全通过，前端格式、类型检查、45 项单元测试及生产构建通过，M2 浏览器 16 项全通过。同步后新增的主线 V017/V018/V019 尚待本次全量复验。旧 `campus_test` 的 V010 校验和不一致，未对它执行 repair 或清理。真实 M1/M3 服务联调与组员人工评审单独记录。M2 页面 1、2 实现入口见 `ClassroomService`、`ApplicationService` 和 `features/m2/pages`。页面 5、6、本人列表房号搜索和通知增量继续由另一位 M2 协作者负责。
+
 > 2026-10-26 后续补齐：本人申请筛选/详情、主动撤回及 V013 已新增，最新规则见 [申请生命周期](m2-application-lifecycle.md)。下文“不实现撤回”等属于 V012 阶段历史；原表不回写和真实 M1 占用策略待定的边界继续适用。
 
 更新：2026-10-26。开发分支 `feat/m2-classroom-application`。本轮新增审批扩展，不改同学的 V011、原四表、提交/查询服务、原回执或 M1 源码。新代码位于后端 `edu.campus.approval.workflow`、前端 `features/m2-approval`，公共接线仅为根路由、首页入口和独立安全过滤链。
@@ -48,7 +58,7 @@ case 状态：PENDING_REVIEW →（初审通过仍待审且级别2）→ CONFIRM
 | GET /tasks?status=PENDING&page=1&pageSize=20 | status=PENDING/PROCESSED/INVALID；仅本人任务；WAITING 从不返回。items/total/pendingCount/page/pageSize。页大小1–100。 |
 | GET /tasks/{taskId} | 本人已激活或终结任务，返回 application/steps/history；他人或未激活返回404。 |
 | POST /tasks/{taskId}/decision | JSON `{decision:"APPROVED"或"REJECTED",comment:"...",requestId:"UUID"}`。成功返回最新详情；越权404/403，失效或重复不同内容409，空驳回原因400；CSRF失败403。 |
-| GET /applications?page=1&pageSize=20 | 当前申请人的申请与扩展审批状态，包含尚未配置流程的申请。 |
+| GET /applications?page=1&pageSize=20&roomCode=JA | 当前申请人的申请与扩展审批状态，包含尚未配置流程的申请。第二阶段增量建议增加可选 `roomCode`：trim 后对本人全部申请的房间编号做不区分大小写的子串匹配，再与状态/日期条件相交、统计总数并分页；关键词变化回第 1 页。仅由申请列表页面调用，不扩展他人查询权限。 |
 | GET /applications/{applicationId} | 仅本人审批详情；未配置或他人404。 |
 
 响应申请字段使用 snake_case，详见前端 `features/m2-approval/api.ts`；不返回原申请 request_hash/request_key 或其他用户申请列表。任务详情允许当前流程参与人看本申请此前各级意见，不能借 taskId 查看别人的任务。
@@ -68,6 +78,8 @@ case 状态：PENDING_REVIEW →（初审通过仍待审且级别2）→ CONFIRM
 脚本、SQL及BCrypt辅助Java源码可上传GitHub；每台机器首次随机生成独立密码，BCrypt(12)，仅落在忽略的 `.local/approval-demo-accounts.json`。重复执行不改数据库已有密码，不覆盖政策；换机器对已有账号执行不会得到其旧密码，需要维护人处理，不能把本机JSON提交给组员。脚本固定本机55432，仅允许 campus_e2e/campus_approval_test，依赖项目Windows工具与已构建的本地Maven缓存。其他系统可复用SQL和同样的BCrypt规则，暂未提供跨平台启动脚本。
 
 ## 接续限制与协作影响
+
+第二阶段 M2 增量：页面 5/6 协作者同时负责本人申请列表的房间号搜索、状态选择控件统一，以及申请人撤回成功通知和提交通知顺序修正。M3 当前契约已有公开故障摘要和 M1/M2 服务端报修事件读取接口；M2 报修联动只调用这些现有接口，目标环境缺少服务或凭据时暂缓，不新增 M3 API。
 
 原 `m2_application.status` 始终由原模块负责，本扩展不回写。原回执仍可能显示待审批，原相同申请防重规则也仍认为它有效，因此审批被驳回后用原表单提交完全相同时段仍可能被拒绝。统一最终状态、重新申请和撤回需约定接口或由同学修改，不能偷偷写回解决。
 
