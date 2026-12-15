@@ -30,10 +30,9 @@ api.interceptors.request.use(async (config) => {
 });
 api.interceptors.response.use(undefined, async (error) => {
   const url = error.config?.url ?? "";
-  // M1 has a separate session validation boundary. Confirm the central session
-  // before expiring it, because an M1 service can reject a session it does not
-  // know while the identity service still considers the workspace session valid.
-  if (error.response?.status === 401 && url.startsWith("/m1/")) {
+  // M1 and M3 validate sessions separately from the central identity service.
+  const separateSession = url.startsWith("/m1/") || url.startsWith("/m3/");
+  if (error.response?.status === 401 && separateSession) {
     try {
       await api.get("/auth/me");
     } catch {
@@ -44,7 +43,7 @@ api.interceptors.response.use(undefined, async (error) => {
   if (
     error.response?.status === 401 &&
     url !== "/auth/login" &&
-    !url.startsWith("/m1/")
+    !separateSession
   ) {
     window.dispatchEvent(new Event("session-expired"));
   }

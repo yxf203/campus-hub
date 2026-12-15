@@ -1,0 +1,152 @@
+openapi: 3.0.3
+info:
+  title: M2 booking risk lookup for M1
+  version: 1.0.0
+  description: |
+    M2-only, read-only service contract for M1. Configure a dedicated secret as
+    M2_M1_RISK_TOKEN on M2 and send the same secret as a Bearer credential from
+    M1's backend. An empty or unconfigured secret disables access. This credential
+    is independent of M1_M2_TOKEN and notification credentials. A user session
+    does not grant access. M1 remains responsible for authorizing the rooms it
+    queries and must not expose the service credential to clients.
+servers:
+  - url: /api/v1/internal/m2
+security:
+  - M1RiskBearer: []
+paths:
+  /booking-risks:
+    get:
+      operationId: getBookingRisks
+      summary: Query pending whole-room application overlaps for one or more rooms
+      description: |
+        Returns one item per relevant application, including applications made by
+        any applicant. Each window is the intersection of the application and
+        requested intervals; intervals are left-closed and right-open. Adjacent
+        windows do not overlap. Different applications are never merged, even
+        when their clipped windows and statuses are identical. Order is roomCode,
+        startsAt, endsAt, status, then applicationId.
+
+        The approval case is authoritative when present. PENDING_REVIEW is
+        returned only before its deadline and before the application starts;
+        before case import the same rule uses an eligible enabled policy's
+        deadline, if present. CONFIRMING cases (or legacy confirming applications
+        still awaiting a resource response) map to
+        APPROVED_AWAITING_RESOURCE_CONFIRMATION until their status changes.
+        Rejected, withdrawn, expired, resource-conflict, cancelling, and already
+        resource-confirmed applications are excluded. The response is a point-in-
+        time snapshot and does not indicate whether an M1 occupancy is effective.
+
+        To re-confirm, M1 must repeat the same room/time query at submission,
+        canonicalize timestamps as instants, sort/hash all item fields, and compare
+        with the user's acknowledged snapshot. An application arriving or changing
+        status changes that snapshot. This read is not an atomic cross-service
+        reservation. M1 must treat any failed query as unknown, never as no risk.
+      parameters:
+        - name: roomCodes
+          in: query
+          required: true
+          style: form
+          explode: true
+          description: Repeat for a batch, e.g. roomCodes=JA101&roomCodes=JA102. Codes are trimmed; M1 checks caller room access.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items:
+              type: string
+              minLength: 1
+              maxLength: 64
+        - name: startsAt
+          in: query
+          required: true
+          description: Inclusive ISO-8601 date-time with UTC offset; year 2000 or later.
+          schema:
+            type: string
+            format: date-time
+        - name: endsAt
+          in: query
+          required: true
+          description: Exclusive ISO-8601 date-time with UTC offset; later than startsAt, at most 31 days after it, and year no later than 9999.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Complete snapshot; an empty items array means no matching risk in this query.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskSnapshot'
+        '400':
+          description: Missing, malformed, or out-of-bounds query; code INVALID_INPUT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing, invalid, duplicate, or unconfigured service credential; code INVALID_SERVICE_CREDENTIAL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: M2 could not read application state; code SERVICE_UNAVAILABLE. Do not treat as an empty snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    M1RiskBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: M2_M1_RISK_TOKEN
+  schemas:
+    RiskSnapshot:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskWindow'
+    RiskWindow:
+      type: object
+      additionalProperties: false
+      required: [applicationId, roomCode, startsAt, endsAt, status]
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+          description: Opaque M2 application identifier, stable across queries and approval state changes; contains no applicant details.
+        roomCode:
+          type: string
+          maxLength: 64
+        startsAt:
+          type: string
+          format: date-time
+          description: Inclusive start of the overlapping portion.
+        endsAt:
+          type: string
+          format: date-time
+          description: Exclusive end of the overlapping portion.
+        status:
+          type: string
+          enum: [PENDING_REVIEW, APPROVED_AWAITING_RESOURCE_CONFIRMATION]
+          description: APPROVED_AWAITING_RESOURCE_CONFIRMATION means both review levels passed but resource confirmation is not complete.
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string

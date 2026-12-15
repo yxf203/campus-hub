@@ -45,6 +45,12 @@ public class BookingLifecycleService {
         return bookings.findMine(identity, history);
     }
 
+    @Transactional(readOnly = true)
+    public BookingView detail(CurrentIdentity identity, UUID publicId) {
+        ownBooking(identity, publicId);
+        return bookings.findView(publicId);
+    }
+
     @Transactional
     public BookingView cancel(CurrentIdentity identity, UUID publicId) {
         LockedBooking candidate = ownBooking(identity, publicId);

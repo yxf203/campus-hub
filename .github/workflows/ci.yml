@@ -29,6 +29,10 @@ jobs:
       M1_DB_PASSWORD: ci-m1-app-ephemeral-only
       M1_CSRF_SECRET: ci-m1-csrf-ephemeral-only-secret
       M1_CHECKIN_HMAC_SECRET: ci-m1-checkin-ephemeral-only-secret
+      M1_M2_RISK_TOKEN: ci-m1-m2-risk-ephemeral-only-secret
+      M2_M1_RISK_TOKEN: ci-m1-m2-risk-ephemeral-only-secret
+      D_NOTIFICATION_M1_TOKEN: ci-m1-d-ephemeral-only-secret
+      M1_D_NOTIFICATION_URL: http://127.0.0.1:8080/api/v1/internal/notifications/M1
       APP_DEMO_PASSWORD: ci-demo-ephemeral-only
       PGPASSWORD: ci-ephemeral-only
       APP_REVISION: ${{ github.sha }}
@@ -52,12 +56,15 @@ jobs:
           CREATE DATABASE campus OWNER campus_migrator;
           CREATE DATABASE campus_test OWNER campus_migrator;
           CREATE DATABASE campus_e2e OWNER campus_migrator;
+          CREATE DATABASE campus_m2_risk_test OWNER campus_migrator;
           REVOKE ALL ON DATABASE campus FROM PUBLIC;
           GRANT CONNECT ON DATABASE campus TO campus_identity, campus_m1;
           REVOKE ALL ON DATABASE campus_test FROM PUBLIC;
           GRANT CONNECT ON DATABASE campus_test TO campus_identity, campus_m1;
           REVOKE ALL ON DATABASE campus_e2e FROM PUBLIC;
           GRANT CONNECT ON DATABASE campus_e2e TO campus_identity, campus_m1;
+          REVOKE ALL ON DATABASE campus_m2_risk_test FROM PUBLIC;
+          GRANT CONNECT ON DATABASE campus_m2_risk_test TO campus_identity;
           SQL
       - name: Migrate and build
         working-directory: backend
@@ -65,6 +72,7 @@ jobs:
           mvn -B -ntp -N -Pmigrate flyway:migrate
           DB_URL="$TEST_DB_URL" mvn -B -ntp -N -Pmigrate flyway:migrate
           DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e mvn -B -ntp -N -Pmigrate flyway:migrate
+          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_m2_risk_test mvn -B -ntp -N -Pmigrate flyway:migrate
           mvn -B -ntp package -DskipTests
       - name: Explicit synthetic seed
         run: |
@@ -73,6 +81,9 @@ jobs:
           DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
       - name: Backend integration tests
         working-directory: backend
+        env:
+          M2_RISK_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_m2_risk_test
+          M2_RISK_TEST_DB_DISPOSABLE: "true"
         run: mvn -B -ntp verify
       - name: Frontend checks
         working-directory: frontend

@@ -34,6 +34,18 @@ test("statistics permission exposes the page and its filters query the API", asy
       body: JSON.stringify(authorizedM1User),
     }),
   );
+  await page.route("**/api/v1/m1/buildings", (route) =>
+    route.fulfill({
+      status: 200,
+      json: [{ buildingCode: "JB", buildingName: "智华楼" }],
+    }),
+  );
+  await page.route("**/api/v1/m1/admin/statistics/rooms", (route) =>
+    route.fulfill({
+      status: 200,
+      json: [{ roomCode: "JB101", buildingCode: "JB", buildingName: "智华楼" }],
+    }),
+  );
   await page.route("**/api/v1/m1/admin/statistics?**", async (route) => {
     requestedQueries.push(new URL(route.request().url()).search);
     await route.fulfill({
@@ -42,7 +54,9 @@ test("statistics permission exposes the page and its filters query the API", asy
       body: JSON.stringify([
         {
           date: "2026-10-01",
-          roomCode: "LIB-A",
+          roomCode: "JB101",
+          buildingCode: "JB",
+          buildingName: "智华楼",
           openSeatHours: 42.5,
           reservedSeatHours: 16.5,
           utilization: 16.5 / 42.5,
@@ -61,11 +75,15 @@ test("statistics permission exposes the page and its filters query the API", asy
 
   await page.getByLabel("开始日期").fill("2026-10-01");
   await page.getByLabel("结束日期").fill("2026-10-02");
-  await page.getByLabel("房间编码（选填）").fill("LIB-A");
+  await page.getByRole("combobox", { name: "教学楼" }).selectOption("JB");
+  await page
+    .getByRole("combobox", { name: "房间（选填）" })
+    .selectOption("JB101");
   await page.getByRole("button", { name: "查询统计" }).click();
 
   const table = page.getByRole("table", { name: "M1 预约统计" });
-  await expect(table).toContainText("LIB-A");
+  await expect(table).toContainText("JB101");
+  await expect(table).toContainText("智华楼");
   await expect(table).toContainText("42.5");
   await expect(table).toContainText("16.5");
   await expect(table).toContainText("38.8%");
@@ -73,7 +91,7 @@ test("statistics permission exposes the page and its filters query the API", asy
   await expect(table).toContainText("2");
   await expect(table).toContainText("1");
   expect(requestedQueries.at(-1)).toBe(
-    "?from=2026-10-01&to=2026-10-02&roomCode=LIB-A",
+    "?from=2026-10-01&to=2026-10-02&buildingCode=JB&roomCode=JB101",
   );
 });
 

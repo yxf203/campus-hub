@@ -14,15 +14,22 @@ export interface OpeningWindow {
   closesAt: string;
 }
 
+export interface Building {
+  buildingCode: string;
+  buildingName: string;
+}
+
 export interface Room {
   roomCode: string;
   name: string;
   active: boolean;
   allowedDepartmentCode: string | null;
   openingWindows: OpeningWindow[];
+  buildingCode?: string | null;
+  buildingName?: string | null;
 }
 
-export type RoomInput = Omit<Room, never>;
+export type RoomInput = Omit<Room, "buildingName"> & { seatCount?: number };
 
 export type OutletType = "NONE" | "FIXED" | "MOVABLE_RAIL";
 
@@ -85,6 +92,7 @@ export interface CreateBookingInput {
   seatCode: string;
   startsAt: string;
   endsAt: string;
+  riskConfirmationToken?: string | null;
 }
 
 export interface Booking {
@@ -115,6 +123,13 @@ export interface StatisticsQuery {
   from: string;
   to: string;
   roomCode?: string;
+  buildingCode?: string;
+}
+
+export interface StatisticsRoom {
+  roomCode: string;
+  buildingCode: string | null;
+  buildingName: string | null;
 }
 
 export interface StatisticsRow {
@@ -126,4 +141,6 @@ export interface StatisticsRow {
   checkInRate: number;
   cancellations: number;
   noShows: number;
+  buildingCode?: string | null;
+  buildingName?: string | null;
 }

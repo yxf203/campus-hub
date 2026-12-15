@@ -39,6 +39,11 @@ if (!(Test-Path '.env')) {
         "M1_CHECKIN_HMAC_SECRET=$(New-Secret)",
         'M1_M2_TOKEN=',
         'M1_M3_TOKEN=',
+        'M1_M2_RISK_URL=http://127.0.0.1:8080/api/v1/internal/m2/booking-risks',
+        'M1_D_NOTIFICATION_URL=http://127.0.0.1:8080/api/v1/internal/notifications/M1',
+        "D_NOTIFICATION_M1_TOKEN=$(New-Secret)",
+        'M1_M3_FAULT_EVENTS_URL=http://127.0.0.1:8083/api/v1/m3/internal/fault-report-events',
+        "M3_NOTIFY_M1_TOKEN=$(New-Secret)",
         "PG_ADMIN_PASSWORD=$(New-Secret)",
         "APP_DEMO_PASSWORD=$(New-Secret)",
         'SERVER_ADDRESS=127.0.0.1',
@@ -55,7 +60,12 @@ if (!(Test-Path '.env')) {
         @{ Name='M1_CSRF_SECRET'; Value=(New-Secret) },
         @{ Name='M1_CHECKIN_HMAC_SECRET'; Value=(New-Secret) },
         @{ Name='M1_M2_TOKEN'; Value='' },
-        @{ Name='M1_M3_TOKEN'; Value='' }
+        @{ Name='M1_M3_TOKEN'; Value='' },
+        @{ Name='M1_M2_RISK_URL'; Value='http://127.0.0.1:8080/api/v1/internal/m2/booking-risks' },
+        @{ Name='M1_D_NOTIFICATION_URL'; Value='http://127.0.0.1:8080/api/v1/internal/notifications/M1' },
+        @{ Name='D_NOTIFICATION_M1_TOKEN'; Value=(New-Secret) },
+        @{ Name='M1_M3_FAULT_EVENTS_URL'; Value='http://127.0.0.1:8083/api/v1/m3/internal/fault-report-events' },
+        @{ Name='M3_NOTIFY_M1_TOKEN'; Value=(New-Secret) }
     )
     $addedSettings = @()
     foreach ($setting in $m1Settings) {
@@ -69,6 +79,32 @@ if (!(Test-Path '.env')) {
         Write-Output ("Added missing M1 settings to the existing local .env: {0}. Existing values were preserved." -f ($addedSettings -join ', '))
     }
 }
+# M1 and M2 authenticate the same read-only risk endpoint with one shared secret.
+# Preserve an existing nonempty value on either side and fill only missing/empty entries.
+$envLines = [Collections.Generic.List[string]]::new()
+$envLines.AddRange([string[]](Get-Content -LiteralPath '.env'))
+$riskNames = @('M1_M2_RISK_TOKEN', 'M2_M1_RISK_TOKEN')
+$riskValues = @{}
+foreach ($name in $riskNames) {
+    $matchesForName = @($envLines | Where-Object { $_ -match "^$name=" })
+    if ($matchesForName.Count -gt 1) { throw "Duplicate $name in .env" }
+    if ($matchesForName.Count -eq 1) {
+        $riskValues[$name] = ($matchesForName[0] -split '=', 2)[1].Trim().Trim('"').Trim("'")
+    }
+}
+$configuredRiskValues = @($riskValues.Values | Where-Object { ![string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+if ($configuredRiskValues.Count -gt 1) { throw 'M1 and M2 risk tokens differ in .env; align them before setup.' }
+$m1RiskToken = if ($configuredRiskValues.Count -eq 1) { $configuredRiskValues[0] } else { New-Secret }
+$riskChanged = $false
+foreach ($name in $riskNames) {
+    if ([string]::IsNullOrWhiteSpace($riskValues[$name])) {
+        $index = $envLines.FindIndex([Predicate[string]]{ param($line) $line -match "^$name=" })
+        if ($index -ge 0) { $envLines[$index] = "$name=$m1RiskToken" }
+        else { $envLines.Add("$name=$m1RiskToken") }
+        $riskChanged = $true
+    }
+}
+if ($riskChanged) { [IO.File]::WriteAllLines((Join-Path $taskRoot '.env'), $envLines) }
 . "$PSScriptRoot/common.ps1"
 Import-ProjectEnv
 Invoke-Checked $Npm @('ci','--prefix','frontend','--no-fund','--no-audit')

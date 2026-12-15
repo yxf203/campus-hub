@@ -59,6 +59,9 @@ async function submit() {
   <section>
     <p class="eyebrow">M1 · CHECK IN</p>
     <h1>预约签到</h1>
+    <RouterLink to="/app" class="m1-text-button m1-button-link"
+      >返回校园资源功能</RouterLink
+    >
     <p v-if="loading" class="muted" role="status">正在核对预约和签到信息…</p>
     <template v-else-if="booking">
       <section class="m1-card m1-checkin-card">

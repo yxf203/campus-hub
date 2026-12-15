@@ -2,10 +2,11 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { errorMessage } from "../../../shared/api/client";
 import { useM1Access } from "../store";
-import type { Room, RoomInput, Seat, SeatInput } from "../types";
+import type { Building, Room, RoomInput, Seat, SeatInput } from "../types";
 import {
   createRoom,
   createSeat,
+  listBuildings,
   listRooms,
   listSeats,
   updateRoom,
@@ -16,6 +17,8 @@ import SeatEditor from "../components/SeatEditor.vue";
 
 const m1 = useM1Access();
 const rooms = ref<Room[]>([]);
+const buildings = ref<Building[]>([]);
+const buildingError = ref("");
 const seats = ref<Seat[]>([]);
 const selectedRoom = ref<Room | null>(null);
 const selectedSeat = ref<Seat | null>(null);
@@ -68,7 +71,19 @@ watch(
   },
 );
 
-onMounted(loadRooms);
+async function loadBuildings() {
+  buildingError.value = "";
+  try {
+    buildings.value = await listBuildings();
+  } catch (cause) {
+    buildingError.value = errorMessage(cause, "楼宇列表暂时无法加载。");
+  }
+}
+
+onMounted(() => {
+  void loadRooms();
+  void loadBuildings();
+});
 
 async function saveRoom(input: RoomInput) {
   savingRoom.value = true;
@@ -120,7 +135,16 @@ async function saveSeat(input: SeatInput) {
   <section>
     <p class="eyebrow">M1 · ADMINISTRATION</p>
     <h1>房间与座位管理</h1>
+    <RouterLink class="m1-secondary-button" to="/app"
+      >返回校园资源功能</RouterLink
+    >
     <p class="muted">房间编码和座位编码会保留历史，停用不会删除原有记录。</p>
+    <p v-if="buildingError" class="form-error" role="alert">
+      {{ buildingError }}
+      <button type="button" class="m1-text-button" @click="loadBuildings">
+        重试
+      </button>
+    </p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="success" class="m1-success" role="status">{{ success }}</p>
 
@@ -173,6 +197,7 @@ async function saveSeat(input: SeatInput) {
           v-if="canCreateRoom || selectedRoom"
           :room="selectedRoom"
           :saving="savingRoom"
+          :buildings="buildings"
           @save="saveRoom"
         />
         <div v-else>

@@ -26,21 +26,24 @@ public class NotificationOutboxService {
 
     private final JdbcTemplate db;
     private final OutboxRepository outbox;
+    private final BellOutboxService bell;
     private final Clock clock;
 
-    public NotificationOutboxService(JdbcTemplate db, OutboxRepository outbox, Clock clock) {
+    public NotificationOutboxService(JdbcTemplate db, OutboxRepository outbox, BellOutboxService bell, Clock clock) {
         this.db = db;
         this.outbox = outbox;
+        this.bell = bell;
         this.clock = clock;
     }
 
     @Transactional
     public void enqueuePreStartReminderIfDue(CreatedBooking created, CurrentIdentity identity) {
         BookingView booking = created.view();
-        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
-        if (!booking.startsAt().isAfter(now) || booking.startsAt().isAfter(now.plus(PRE_START_WINDOW))) return;
         BookingNotice notice = new BookingNotice(created.internalId(), booking.id(), identity.id(), identity.username(),
             booking.roomCode(), booking.seatCode(), booking.startsAt(), booking.endsAt());
+        bell.success(notice, booking.createdAt());
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        if (!booking.startsAt().isAfter(now) || booking.startsAt().isAfter(now.plus(PRE_START_WINDOW))) return;
         queueReminder(notice, "BOOKING_REMINDER_PRE_START:" + booking.id(), "PRE_START_REMINDER");
     }
 
@@ -52,7 +55,9 @@ public class NotificationOutboxService {
             ON CONFLICT (event_key) DO NOTHING
             """, eventKey, booking.internalId(), notificationType);
         if (inserted == 0) return;
-        enqueueOutbox(notice(booking), eventKey, notificationType);
+        BookingNotice bookingNotice = notice(booking);
+        enqueueOutbox(bookingNotice, eventKey, notificationType);
+        bell.reminder(bookingNotice, eventKey, notificationType);
     }
 
     @Transactional
@@ -71,6 +76,7 @@ public class NotificationOutboxService {
             .formatted(booking.roomCode(), booking.seatCode(),
                 TIME_FORMAT.format(booking.startsAt().atZoneSameInstant(SHANGHAI)), reason);
         enqueueOutbox(bookingNotice, eventKey, "EXTERNAL_CANCELLATION", "自习室预约因外部占用取消", body);
+        bell.externalCancellation(bookingNotice, eventKey, source, reason);
     }
 
     private void queueReminder(BookingNotice booking, String eventKey, String notificationType) {
@@ -79,12 +85,17 @@ public class NotificationOutboxService {
             VALUES (?, ?, 'RESERVED', 'RESERVED', 'SCHEDULER', jsonb_build_object('notificationType', ?))
             ON CONFLICT (event_key) DO NOTHING
             """, eventKey, booking.internalId(), notificationType);
-        if (inserted == 1) enqueueOutbox(booking, eventKey, notificationType);
+        if (inserted == 1) {
+            enqueueOutbox(booking, eventKey, notificationType);
+            bell.reminder(booking, eventKey, notificationType);
+        }
     }
 
     @Transactional
     public void enqueueOutbox(LockedBooking booking, String eventKey, String notificationType) {
-        enqueueOutbox(notice(booking), eventKey, notificationType);
+        BookingNotice bookingNotice = notice(booking);
+        enqueueOutbox(bookingNotice, eventKey, notificationType);
+        if ("NO_SHOW".equals(notificationType)) bell.noShow(bookingNotice, eventKey);
     }
 
     private void enqueueOutbox(BookingNotice booking, String eventKey, String notificationType) {

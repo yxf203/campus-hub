@@ -28,6 +28,11 @@ export async function getMyBookings(history = false) {
   ).data;
 }
 
+export async function getBooking(id: string) {
+  return (await api.get<Booking>(`/m1/bookings/${encodeURIComponent(id)}`))
+    .data;
+}
+
 export async function cancelBooking(id: string) {
   return (
     await api.post<Booking>(`/m1/bookings/${encodeURIComponent(id)}/cancel`)

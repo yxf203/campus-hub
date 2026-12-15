@@ -38,9 +38,25 @@ m1:
   internal:
     m2-token: ${M1_M2_TOKEN:}
     m3-token: ${M1_M3_TOKEN:}
+  m2-risk:
+    url: ${M1_M2_RISK_URL:http://127.0.0.1:8080/api/v1/internal/m2/booking-risks}
+    token: ${M1_M2_RISK_TOKEN:}
   scheduler:
     enabled: ${M1_SCHEDULER_ENABLED:true}
     fixed-delay: ${M1_SCHEDULER_DELAY_MS:60000}
+  bell:
+    enabled: ${M1_BELL_ENABLED:true}
+    # Full D source endpoint; blank URL or token keeps the durable queue pending.
+    d-url: ${M1_D_NOTIFICATION_URL:}
+    token: ${D_NOTIFICATION_M1_TOKEN:}
+    batch-size: ${M1_BELL_BATCH_SIZE:20}
+    delay-ms: ${M1_BELL_DELAY_MS:5000}
+  faults:
+    enabled: ${M1_M3_FAULT_EVENTS_ENABLED:true}
+    # Full M3 fault-report-events endpoint and M3's M1 source credential.
+    events-url: ${M1_M3_FAULT_EVENTS_URL:}
+    token: ${M3_NOTIFY_M1_TOKEN:}
+    poll-ms: ${M1_M3_FAULT_POLL_MS:15000}
   notifications:
     smtp:
       enabled: ${M1_NOTIFICATION_SMTP_ENABLED:false}

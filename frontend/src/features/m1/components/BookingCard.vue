@@ -9,6 +9,7 @@ defineProps<{
   canCancel?: boolean;
   canCheckIn?: boolean;
   canRebook?: boolean;
+  faults?: string[];
 }>();
 const emit = defineEmits<{
   cancel: [id: string];
@@ -38,10 +39,13 @@ function formatTime(value: string) {
 </script>
 
 <template>
-  <article class="m1-card m1-booking-card">
+  <article :id="`booking-${booking.id}`" class="m1-card m1-booking-card">
     <div class="m1-card-heading">
       <div>
-        <h2>{{ booking.roomCode }} · {{ booking.seatCode }}</h2>
+        <h2 v-if="booking.seatCode.startsWith(booking.roomCode + '-')">
+          {{ booking.seatCode }}
+        </h2>
+        <h2 v-else>{{ booking.roomCode }} · {{ booking.seatCode }}</h2>
         <p class="muted">
           {{ formatTime(booking.startsAt) }} – {{ formatTime(booking.endsAt) }}
         </p>
@@ -54,6 +58,18 @@ function formatTime(value: string) {
     <p v-if="booking.cancellationSource" class="muted">
       取消来源：{{ booking.cancellationSource }}
     </p>
+    <div v-if="faults?.length" role="status">
+      <strong
+        >🔧 当前房间有报修{{
+          booking.status === "RESERVED" || booking.status === "CHECKED_IN"
+            ? "，预约仍有效"
+            : ""
+        }}</strong
+      >
+      <ul>
+        <li v-for="fault in faults" :key="fault">{{ fault }}</li>
+      </ul>
+    </div>
     <div
       v-if="
         actions &&

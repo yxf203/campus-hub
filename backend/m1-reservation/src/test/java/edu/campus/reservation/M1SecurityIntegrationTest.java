@@ -51,6 +51,8 @@ class M1SecurityIntegrationTest {
     private static final AtomicReference<String> lastCookie = new AtomicReference<>();
     private static final AtomicInteger identityCalls = new AtomicInteger();
     private static final AtomicLong delayMillis = new AtomicLong();
+    private static final AtomicReference<String> riskBody = new AtomicReference<>("{\"items\":[]}");
+    private static final AtomicInteger riskStatus = new AtomicInteger(200);
     private static final HttpServer identityServer = startIdentityServer();
     private static final ObjectMapper json = new ObjectMapper();
 
@@ -180,6 +182,8 @@ class M1SecurityIntegrationTest {
                 }
                 respond(exchange, identityStatus.get(), identityBody.get());
             });
+            server.createContext("/api/v1/internal/m2/booking-risks", exchange ->
+                respond(exchange, riskStatus.get(), riskBody.get()));
             server.start();
             return server;
         } catch (IOException failure) {
@@ -198,6 +202,9 @@ class M1SecurityIntegrationTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("m1.identity.base-url", () -> "http://127.0.0.1:" + identityServer.getAddress().getPort());
+        registry.add("m1.m2-risk.url", () -> "http://127.0.0.1:" + identityServer.getAddress().getPort()
+            + "/api/v1/internal/m2/booking-risks");
+        registry.add("m1.m2-risk.token", () -> "test-only-risk-service-token");
         registry.add("spring.datasource.url", M1SecurityIntegrationTest::testDatabaseUrl);
         registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("M1_DB_USER", "campus_m1"));
         registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("M1_DB_PASSWORD", ""));
@@ -230,6 +237,8 @@ class M1SecurityIntegrationTest {
         lastCookie.set(null);
         identityCalls.set(0);
         delayMillis.set(0);
+        riskBody.set("{\"items\":[]}");
+        riskStatus.set(200);
     }
 
     private HttpResponse<String> request(String method, String path, String session, String csrf, String origin) throws Exception {
@@ -1119,6 +1128,39 @@ class M1SecurityIntegrationTest {
         JsonNode history = jsonSuccess(request("GET", "/api/v1/m1/bookings/mine?history=true", "t6-session", null, null), 200);
         assertEquals(1, history.size());
         assertEquals("CANCELLED", history.get(0).path("status").asText());
+    }
+
+    @Test
+    void bookingRechecksRiskAndOnlyItsOwnerCanOpenTheDetail() throws Exception {
+        TestUser member = grantUserPermissions("m1:availability:read", "m1:booking:create", "m1:booking:self:read");
+        var date = java.time.LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(2);
+        var start = shanghaiTime(date, 9, 0);
+        var fixture = bookingFixture(date, "CS", "09:00", "18:00", "NONE", true, true);
+        String application = java.util.UUID.randomUUID().toString();
+        String pending = """
+            {"items":[{"applicationId":"%s","roomCode":"%s","startsAt":"%s","endsAt":"%s","status":"%s"}]}
+            """;
+        riskBody.set(pending.formatted(application, fixture.roomCode(), start, start.plusHours(1), "PENDING_REVIEW"));
+        String path = searchPath("availability/risk-window", date, start, 1, fixture.roomCode(), null);
+        String token = jsonSuccess(request("GET", path, "t6-session", null, null), 200).path("confirmationToken").asText();
+        String csrf = csrfToken("t6-session");
+        String origin = "http://127.0.0.1:5173";
+        String body = bookingJson(fixture.seatCode(), start, start.plusHours(1));
+        error(requestWithBody("POST", "/api/v1/m1/bookings", "t6-session", csrf, origin, body), 409, "M2_RISK_CONFIRMATION_REQUIRED");
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM m1_booking WHERE seat_code=?", Integer.class, fixture.seatCode()));
+        String confirmed = body.trim().replace("}", ",\"riskConfirmationToken\":\"" + token + "\"}");
+        riskBody.set(pending.formatted(application, fixture.roomCode(), start, start.plusHours(1), "APPROVED_AWAITING_RESOURCE_CONFIRMATION"));
+        error(requestWithBody("POST", "/api/v1/m1/bookings", "t6-session", csrf, origin, confirmed), 409, "M2_RISK_CONFIRMATION_REQUIRED");
+        riskStatus.set(503);
+        error(requestWithBody("POST", "/api/v1/m1/bookings", "t6-session", csrf, origin, confirmed), 503, "M2_RISK_UNAVAILABLE");
+        riskStatus.set(200);
+        String fresh = jsonSuccess(request("GET", path, "t6-session", null, null), 200).path("confirmationToken").asText();
+        confirmed = body.trim().replace("}", ",\"riskConfirmationToken\":\"" + fresh + "\"}");
+        String id = jsonSuccess(requestWithBody("POST", "/api/v1/m1/bookings", "t6-session", csrf, origin, confirmed), 201).path("id").asText();
+        assertEquals(member.id(), db.queryForObject("SELECT user_id FROM m1_booking WHERE public_id=?::uuid", Long.class, id));
+        assertEquals(id, jsonSuccess(request("GET", "/api/v1/m1/bookings/" + id, "t6-session", null, null), 200).path("id").asText());
+        grantUserPermissions("m1:booking:self:read");
+        error(request("GET", "/api/v1/m1/bookings/" + id, "other-session", null, null), 404, "NOT_FOUND");
     }
 
     @Test

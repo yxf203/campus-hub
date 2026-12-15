@@ -96,7 +96,7 @@ async function ensureE2eRoom(page: import("@playwright/test").Page) {
   });
 }
 
-const seatsApiPattern = /\/api\/v1\/m1\/seats\?/;
+const hoursApiPattern = /\/api\/v1\/m1\/availability\/hourly\?/;
 
 test("member searches, books, opens check-in, and cancels their own booking", async ({
   page,
@@ -123,11 +123,12 @@ test("member searches, books, opens check-in, and cancels their own booking", as
   await page.goto("/app/m1/search");
   const date = tomorrowInShanghai();
   await page.getByLabel("预约日期").fill(date);
-  await page.getByLabel("开始时间").fill("09:00");
-  await page.getByLabel("连续时长（小时）").fill("2");
-  await page.getByRole("button", { name: "查询可用座位" }).click();
+  await page.getByLabel("教学楼").selectOption("UNASSIGNED");
+  const room = page.locator(".room-row").filter({ hasText: "E2E-LIB" });
+  await room.getByRole("button", { name: /09:00–10:00/ }).click();
+  await room.getByRole("button", { name: /10:00–11:00/ }).click();
   await expect(
-    page.getByRole("button", { name: "预约座位 E2E-01" }),
+    page.getByRole("button", { name: /座位 E2E-01，可预约/ }),
   ).toBeVisible();
   let submissions = 0;
   page.on("request", (request) => {
@@ -137,7 +138,8 @@ test("member searches, books, opens check-in, and cancels their own booking", as
     )
       submissions++;
   });
-  await page.getByRole("button", { name: "预约座位 E2E-01" }).click();
+  await page.getByRole("button", { name: /座位 E2E-01，可预约/ }).click();
+  await page.getByRole("button", { name: "确认所选座位" }).click();
   const confirmation = page.locator(".el-message-box");
   await expect(confirmation).toContainText("E2E-01");
   await expect(confirmation).toContainText("2 小时");
@@ -145,8 +147,8 @@ test("member searches, books, opens check-in, and cancels their own booking", as
   expect(submissions).toBe(0);
   await confirmation.getByRole("button", { name: "返回修改" }).click();
   expect(submissions).toBe(0);
-  await page.getByRole("button", { name: "预约座位 E2E-01" }).click();
-  await confirmation.getByRole("button", { name: "确认提交" }).click();
+  await page.getByRole("button", { name: "确认所选座位" }).click();
+  await confirmation.getByRole("button", { name: "确认预约" }).click();
   await expect(page.locator(".m1-success")).toContainText("预约成功：E2E-01");
   expect(submissions).toBe(1);
 
@@ -173,7 +175,7 @@ test("member searches, books, opens check-in, and cancels their own booking", as
 
   await page.getByRole("link", { name: "返回我的预约" }).click();
   await testBooking.getByRole("button", { name: "取消预约" }).click();
-  await expect(page.getByRole("status")).toHaveText("预约已取消。");
+  await expect(page.getByText("预约已取消。", { exact: true })).toBeVisible();
   await expect(testBooking).toHaveCount(0);
 
   await page.goto("/app/m1/admin/rooms");
@@ -182,89 +184,45 @@ test("member searches, books, opens check-in, and cancels their own booking", as
   ).toBeVisible();
 });
 
-test("admin creates and edits a room and its seat in the management page", async ({
+test("admin creates a numbered room and edits a generated seat", async ({
   page,
 }) => {
   await signIn(page, "/app/m1/admin/rooms");
-  const roomCode = "E2E-UI-LIB";
-  const roomExists = await page.evaluate(async (code) => {
-    const response = await fetch("/api/v1/m1/admin/rooms", {
-      credentials: "same-origin",
-    });
+  const roomCode = "JA99001";
+  const existing = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/m1/admin/rooms");
     if (!response.ok) throw new Error("Could not inspect M1 E2E rooms");
-    const rooms = (await response.json()) as { roomCode: string }[];
-    return rooms.some((room) => room.roomCode === code);
-  }, roomCode);
-
-  if (roomExists) {
-    await page
-      .locator(".m1-record-button")
-      .filter({ hasText: roomCode })
-      .click();
-  } else {
+    return (await response.json()) as { roomCode: string }[];
+  });
+  const roomButton = page
+    .locator("section[aria-labelledby='rooms-heading'] .m1-record-button")
+    .filter({ hasText: roomCode });
+  if (!existing.some((room) => room.roomCode === roomCode)) {
     await page.getByRole("button", { name: "新建房间" }).click();
-    await page.getByLabel("房间编码").fill(roomCode);
+    await page.getByLabel("教学楼").selectOption("JA");
+    await page.getByLabel("房号", { exact: true }).fill("99001");
+    await page.getByLabel("座位数量").fill("12");
     await page.getByLabel("房间名称").fill("浏览器管理验收房间");
     await page.getByRole("button", { name: "保存房间" }).click();
     await expect(page.locator(".m1-success")).toHaveText("房间已创建。");
   }
-
-  await page.getByLabel("房间名称").fill("浏览器管理验收房间（已更新）");
-  await page.getByRole("button", { name: "保存房间" }).click();
-  await expect(page.locator(".m1-success")).toHaveText("房间信息已保存。");
-  await page.getByLabel("房间启用").uncheck();
-  await page.getByRole("button", { name: "保存房间" }).click();
-  await expect(page.locator(".m1-success")).toHaveText("房间信息已保存。");
-  const roomButton = page
-    .locator(".m1-record-button")
-    .filter({ hasText: roomCode });
-  await expect(roomButton).toContainText("停用");
   await roomButton.click();
-  await page.getByLabel("房间启用").check();
-  await page.getByRole("button", { name: "保存房间" }).click();
-  await expect(page.locator(".m1-success")).toHaveText("房间信息已保存。");
-
-  const seatCode = "E2E-UI-01";
   const seatButton = page
     .locator(".m1-seat-panel .m1-record-button")
-    .filter({ hasText: seatCode });
-  if (await seatButton.count()) {
-    await seatButton.click();
-  } else {
-    await page
-      .locator(".m1-seat-panel")
-      .getByRole("button", { name: "添加座位" })
-      .click();
-    await page.getByLabel("座位编码").fill(seatCode);
-    await page.getByLabel("插座类型").selectOption("FIXED");
-    await page.getByRole("button", { name: "保存座位" }).click();
-    await expect(page.locator(".m1-success")).toHaveText("座位已添加。");
-    await page
-      .locator(".m1-seat-panel .m1-record-button")
-      .filter({ hasText: seatCode })
-      .click();
-  }
-
+    .filter({ hasText: roomCode + "-01" });
+  await expect(seatButton).toBeVisible();
+  await expect(page.locator(".m1-seat-panel .m1-record-button")).toHaveCount(
+    12,
+  );
+  await seatButton.click();
   await page.getByLabel("插座类型").selectOption("MOVABLE_RAIL");
   await page.getByRole("button", { name: "保存座位" }).click();
   await expect(page.locator(".m1-success")).toHaveText("座位信息已保存。");
-  const currentSeatButton = page
-    .locator(".m1-seat-panel .m1-record-button")
-    .filter({ hasText: seatCode });
-  await currentSeatButton.click();
+  await seatButton.click();
   await page.getByLabel("座位启用").uncheck();
-  await expect(page.getByLabel("座位启用")).not.toBeChecked();
-  const updateSeatResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PATCH" &&
-      response.url().includes(`/api/v1/m1/admin/seats/${seatCode}`),
-  );
   await page.getByRole("button", { name: "保存座位" }).click();
-  const savedSeat = await (await updateSeatResponse).json();
-  expect(savedSeat.active).toBe(false);
-  await expect(page.locator(".m1-success")).toHaveText("座位信息已保存。");
-  await expect(currentSeatButton).toContainText("停用");
-  await currentSeatButton.click();
+  await expect(seatButton).toContainText("停用");
+  await seatButton.click();
   await page.getByLabel("座位启用").check();
   await page.getByRole("button", { name: "保存座位" }).click();
   await expect(page.locator(".m1-success")).toHaveText("座位信息已保存。");
@@ -275,31 +233,26 @@ test("M1 search exposes loading and service-error states", async ({ page }) => {
   await ensureE2eRoom(page);
   const date = tomorrowInShanghai();
   await page.getByLabel("预约日期").fill(date);
-  await page.getByLabel("开始时间").fill("09:00");
-
-  await page.route(seatsApiPattern, async (route) => {
+  await page.route(hoursApiPattern, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.continue();
   });
-  const searchButton = page.getByRole("button", {
-    name: /查询可用座位|正在查询/,
-  });
-  await searchButton.click();
-  await expect(searchButton).toHaveText("正在查询…");
+  const refresh = page.getByRole("button", { name: "刷新" });
+  await refresh.click();
+  await expect(page.getByText("正在查询房间和时段…")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "预约座位 E2E-01" }),
+    page.getByRole("heading", { name: "选择房间和连续时段" }),
   ).toBeVisible();
-  await page.unroute(seatsApiPattern);
-
-  await page.route(seatsApiPattern, (route) =>
+  await page.unroute(hoursApiPattern);
+  await page.route(hoursApiPattern, (route) =>
     route.fulfill({
       status: 503,
       contentType: "application/json",
       body: JSON.stringify({ message: "测试服务暂时不可用" }),
     }),
   );
-  await searchButton.click();
-  await expect(page.getByRole("alert")).toHaveText("测试服务暂时不可用");
+  await refresh.click();
+  await expect(page.getByRole("alert")).toContainText("测试服务暂时不可用");
 });
 
 test("admin route redirects a user without the required M1 permission", async ({

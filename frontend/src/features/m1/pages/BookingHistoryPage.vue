@@ -34,6 +34,9 @@ function rebook(roomCode: string, seatCode: string) {
 <template>
   <section>
     <p class="eyebrow">M1 · BOOKING HISTORY</p>
+    <RouterLink to="/app" class="m1-text-button m1-button-link"
+      >返回校园资源功能</RouterLink
+    >
     <div class="m1-page-heading">
       <div>
         <h1>预约历史</h1>

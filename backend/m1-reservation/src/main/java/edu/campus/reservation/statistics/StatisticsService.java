@@ -18,13 +18,15 @@ import edu.campus.reservation.application.M1ApiException;
 import edu.campus.reservation.statistics.StatisticsRepository.BookingMetric;
 import edu.campus.reservation.statistics.StatisticsRepository.ExternalBlock;
 import edu.campus.reservation.statistics.StatisticsRepository.RoomDay;
+import edu.campus.reservation.statistics.StatisticsRepository.RoomInfo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StatisticsService {
     public record StatisticsRow(LocalDate date, String roomCode, double openSeatHours, double reservedSeatHours,
-        double utilization, double checkInRate, long cancellations, long noShows) {}
+        double utilization, double checkInRate, long cancellations, long noShows,
+        String buildingCode, String buildingName) {}
 
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final long MAX_RANGE_DAYS = 366;
@@ -38,7 +40,7 @@ public class StatisticsService {
     }
 
     @Transactional(readOnly = true)
-    public List<StatisticsRow> list(LocalDate from, LocalDate to, String requestedRoom,
+    public List<StatisticsRow> list(LocalDate from, LocalDate to, String requestedRoom, String requestedBuilding,
         List<String> roomScopes, boolean global) {
         if (from == null || to == null || to.isBefore(from)
             || ChronoUnit.DAYS.between(from, to) >= MAX_RANGE_DAYS || to.equals(LocalDate.MAX)) {
@@ -48,11 +50,12 @@ public class StatisticsService {
         Set<String> scopes = Set.copyOf(roomScopes);
         if (roomFilter != null && !global && !scopes.contains(roomFilter)) throw forbidden();
 
-        List<String> roomCodes = repository.allRoomCodes().stream()
-            .filter(code -> global || scopes.contains(code))
-            .filter(code -> roomFilter == null || roomFilter.equals(code))
-            .toList();
+        List<RoomInfo> rooms = rooms(requestedBuilding, roomScopes, global).stream()
+            .filter(room -> roomFilter == null || roomFilter.equals(room.roomCode())).toList();
+        List<String> roomCodes = rooms.stream().map(RoomInfo::roomCode).toList();
         if (roomCodes.isEmpty()) return List.of();
+        Map<String, RoomInfo> roomInfo = new HashMap<>();
+        rooms.forEach(room -> roomInfo.put(room.roomCode(), room));
 
         OffsetDateTime rangeStart = from.atStartOfDay(SHANGHAI).toOffsetDateTime();
         OffsetDateTime rangeEnd = to.plusDays(1).atStartOfDay(SHANGHAI).toOffsetDateTime();
@@ -115,8 +118,21 @@ public class StatisticsService {
                     open == 0 ? 0 : roundRatio(reserved / open),
                     aggregate.startedBookings == 0 ? 0
                         : roundRatio((double) aggregate.checkedInBookings / aggregate.startedBookings),
-                    aggregate.cancellations, aggregate.noShows);
+                    aggregate.cancellations, aggregate.noShows,
+                    roomInfo.get(entry.getKey().roomCode()).buildingCode(),
+                    roomInfo.get(entry.getKey().roomCode()).buildingName());
             }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RoomInfo> rooms(String requestedBuilding, List<String> roomScopes, boolean global) {
+        String building = requestedBuilding == null || requestedBuilding.isBlank() ? null : requestedBuilding.trim();
+        if (building != null && !building.matches("[A-Z]{2}")) throw invalid("楼宇代码无效");
+        Set<String> scopes = Set.copyOf(roomScopes);
+        return repository.allRooms().stream()
+            .filter(room -> global || scopes.contains(room.roomCode()))
+            .filter(room -> building == null || building.equals(room.buildingCode()))
+            .toList();
     }
 
     private Instant effectiveEnd(BookingMetric booking) {
