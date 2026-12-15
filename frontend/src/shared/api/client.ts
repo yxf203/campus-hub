@@ -29,7 +29,23 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 api.interceptors.response.use(undefined, async (error) => {
-  if (error.response?.status === 401 && error.config?.url !== "/auth/login") {
+  const url = error.config?.url ?? "";
+  // M1 has a separate session validation boundary. Confirm the central session
+  // before expiring it, because an M1 service can reject a session it does not
+  // know while the identity service still considers the workspace session valid.
+  if (error.response?.status === 401 && url.startsWith("/m1/")) {
+    try {
+      await api.get("/auth/me");
+    } catch {
+      // The /auth/me interceptor emits session-expired for a central 401.
+      // Preserve the original M1 error for the caller in either case.
+    }
+  }
+  if (
+    error.response?.status === 401 &&
+    url !== "/auth/login" &&
+    !url.startsWith("/m1/")
+  ) {
     window.dispatchEvent(new Event("session-expired"));
   }
   // The M1 CSRF token is bound to the session and expires after 15 minutes; a

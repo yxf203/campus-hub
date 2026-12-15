@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from "axios";
 import { api, clearCsrf } from "../src/shared/api/client";
 
@@ -108,5 +108,72 @@ describe("shared API CSRF routing", () => {
     ]);
     const retry = calls[3].headers as { get(name: string): string | undefined };
     expect(retry.get("X-M1-CSRF")).toBe("fresh-m1-token");
+  });
+});
+
+describe("shared API session expiry", () => {
+  const originalAdapter = api.defaults.adapter;
+  const dispatchEvent = vi.fn();
+  let identityStatus = 200;
+
+  beforeEach(() => {
+    dispatchEvent.mockClear();
+    identityStatus = 200;
+    vi.stubGlobal("window", { dispatchEvent });
+    api.defaults.adapter = (async (config) => {
+      if (config.url === "/auth/me" && identityStatus === 200) {
+        return {
+          data: { id: 1, username: "member" },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        } as AxiosResponse;
+      }
+      throw new AxiosError(
+        "Request failed with status code 401",
+        "ERR_BAD_REQUEST",
+        config,
+        null,
+        {
+          data: { code: "UNAUTHENTICATED" },
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
+          config,
+        },
+      );
+    }) as AxiosAdapter;
+  });
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the workspace session when M1 rejects a session it does not know", async () => {
+    await expect(api.get("/m1/me")).rejects.toBeInstanceOf(AxiosError);
+
+    expect(dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it("expires the workspace session when M1 and identity both reject it", async () => {
+    identityStatus = 401;
+
+    await expect(api.get("/m1/me")).rejects.toBeInstanceOf(AxiosError);
+
+    expect(dispatchEvent).toHaveBeenCalledOnce();
+    expect(dispatchEvent.mock.calls[0][0]).toMatchObject({
+      type: "session-expired",
+    });
+  });
+
+  it("expires workspace identity when an M2 request is unauthenticated", async () => {
+    await expect(api.get("/m2/access")).rejects.toBeInstanceOf(AxiosError);
+
+    expect(dispatchEvent).toHaveBeenCalledOnce();
+    expect(dispatchEvent.mock.calls[0][0]).toMatchObject({
+      type: "session-expired",
+    });
   });
 });
