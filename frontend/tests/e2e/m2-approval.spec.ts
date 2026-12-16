@@ -30,9 +30,14 @@ async function login(
   });
   expect(response.status()).toBe(200);
 }
+// Only the fresh single-worker CI fixture can safely reuse the same date range across runs.
+let applicationNumber = 0;
 async function createApplication(context: BrowserContext) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const date = new Date(Date.now() + (30 + randomInt(1500)) * 86400000)
+    const offset = process.env.CAMPUS_CI_FIXTURES
+      ? applicationNumber++
+      : randomInt(1500);
+    const date = new Date(Date.now() + (30 + offset) * 86400000)
       .toISOString()
       .slice(0, 10);
     const token = await (

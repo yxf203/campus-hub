@@ -1,30 +1,31 @@
-name: Campus identity, M1 and M2
-on: [push, pull_request]
+name: Campus CI
+on: [push, pull_request, workflow_dispatch]
+
 permissions:
   contents: read
+
 jobs:
-  validate:
+  database:
+    name: Database migrations
     runs-on: ubuntu-latest
-    services:
+    timeout-minutes: 10
+    services: &database-service
       postgres:
         image: postgres:18.3
-        env:
+        env: &postgres-env
           POSTGRES_USER: campus_admin
           POSTGRES_PASSWORD: ci-ephemeral-only
         ports: ["5432:5432"]
-        options: >-
+        options: &postgres-health >-
           --health-cmd "pg_isready -U campus_admin" --health-interval 5s
           --health-timeout 5s --health-retries 15
-    env:
-      # Synthetic credentials for this disposable CI service only, not deployment secrets.
-      DB_URL: jdbc:postgresql://127.0.0.1:5432/campus
-      TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_test
-      M1_TEST_DB_DISPOSABLE: "true"
-      DB_USER: campus_identity
-      DB_PASSWORD: ci-app-ephemeral-only
+    # Synthetic credentials only for the disposable service on each runner.
+    env: &test-env
+      PGPASSWORD: ci-ephemeral-only
       DB_MIGRATION_USER: campus_migrator
       DB_MIGRATION_PASSWORD: ci-migration-ephemeral-only
-      M1_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus
+      DB_USER: campus_identity
+      DB_PASSWORD: ci-app-ephemeral-only
       M1_DB_USER: campus_m1
       M1_DB_PASSWORD: ci-m1-app-ephemeral-only
       M1_CSRF_SECRET: ci-m1-csrf-ephemeral-only-secret
@@ -33,87 +34,240 @@ jobs:
       M2_M1_RISK_TOKEN: ci-m1-m2-risk-ephemeral-only-secret
       D_NOTIFICATION_M1_TOKEN: ci-m1-d-ephemeral-only-secret
       M1_D_NOTIFICATION_URL: http://127.0.0.1:8080/api/v1/internal/notifications/M1
+      M3_DB_PASSWORD: ci-m3-ephemeral-only
       APP_DEMO_PASSWORD: ci-demo-ephemeral-only
-      PGPASSWORD: ci-ephemeral-only
       APP_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - &java
+        uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21", cache: maven }
-      - uses: actions/setup-node@v4
+      - name: Migrate and validate an empty campus database
+        run: bash .github/ci/database.sh database
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
-          {
-            node-version: "24.19.0",
-            cache: npm,
-            cache-dependency-path: frontend/package-lock.json,
-          }
-      - name: Bootstrap isolated databases
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Formatting
         run: |
-          psql -h 127.0.0.1 -U campus_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE campus_migrator LOGIN PASSWORD 'ci-migration-ephemeral-only';
-          CREATE ROLE campus_identity LOGIN PASSWORD 'ci-app-ephemeral-only';
-          CREATE ROLE campus_m1 LOGIN PASSWORD 'ci-m1-app-ephemeral-only';
-          CREATE DATABASE campus OWNER campus_migrator;
-          CREATE DATABASE campus_test OWNER campus_migrator;
-          CREATE DATABASE campus_e2e OWNER campus_migrator;
-          CREATE DATABASE campus_m2_risk_test OWNER campus_migrator;
-          REVOKE ALL ON DATABASE campus FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus TO campus_identity, campus_m1;
-          REVOKE ALL ON DATABASE campus_test FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus_test TO campus_identity, campus_m1;
-          REVOKE ALL ON DATABASE campus_e2e FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus_e2e TO campus_identity, campus_m1;
-          REVOKE ALL ON DATABASE campus_m2_risk_test FROM PUBLIC;
-          GRANT CONNECT ON DATABASE campus_m2_risk_test TO campus_identity;
-          SQL
-      - name: Migrate and build
-        working-directory: backend
+          npm run format:check
+          npx --no-install prettier --check vite.m3.config.ts playwright.m3.config.ts
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build both Vite configurations
         run: |
-          mvn -B -ntp -N -Pmigrate flyway:migrate
-          DB_URL="$TEST_DB_URL" mvn -B -ntp -N -Pmigrate flyway:migrate
-          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e mvn -B -ntp -N -Pmigrate flyway:migrate
-          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_m2_risk_test mvn -B -ntp -N -Pmigrate flyway:migrate
-          mvn -B -ntp package -DskipTests
-      - name: Explicit synthetic seed
+          npm run build
+          npm run build -- --config vite.m3.config.ts
+      - name: Check the CI browser setup
+        working-directory: .
         run: |
-          DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
-          DB_URL="$TEST_DB_URL" DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
-          DB_URL=jdbc:postgresql://127.0.0.1:5432/campus_e2e DB_USER="$DB_MIGRATION_USER" DB_PASSWORD="$DB_MIGRATION_PASSWORD" java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev,seed --spring.main.web-application-type=none
-      - name: Backend integration tests
-        working-directory: backend
+          node --check .github/ci/browser.mjs
+          python3 -B -m unittest discover -s scripts/m3 -p 'test_*.py' -v
+
+  backend:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: identity, label: Identity, module: m2-approval }
+          - { suite: m1, label: M1 seat reservations, module: m1-reservation }
+          - { suite: m2, label: M2 approvals and notifications, module: m2-approval }
+    services: *database-service
+    env: *test-env
+    steps:
+      - uses: actions/checkout@v4
+      - *java
+      - name: Package the demo seeder for this job
+        if: matrix.module == 'm2-approval'
+        run: mvn -B -ntp -f backend/pom.xml -pl m2-approval package -DskipTests
+      - name: Prepare isolated test databases
+        run: bash .github/ci/database.sh "${{ matrix.suite }}"
+      - name: Verify ${{ matrix.label }}
         env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_test
+          M1_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_test
+          TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_test
+          M1_TEST_DB_DISPOSABLE: "true"
           M2_RISK_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_m2_risk_test
           M2_RISK_TEST_DB_DISPOSABLE: "true"
-        run: mvn -B -ntp verify
-      - name: Frontend checks
-        working-directory: frontend
+        # Identity shares the M2 jar. Complementary filters keep the remaining tests in M2.
         run: |
-          npm ci --no-fund --no-audit
-          npm run format:check
-          npm run typecheck
-          npm run build
-          npm test
-          npx playwright install --with-deps chromium
-      - name: Browser identity, M1 and M2 acceptance
-        env:
-          DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_e2e
-          M1_DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_e2e
-        run: |
-          java -jar backend/m2-approval/target/m2-approval-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-backend.log 2>&1 &
-          M1_BOOTSTRAP_ADMIN_USERNAME=member java -jar backend/m1-reservation/target/m1-reservation-0.1.0.jar --spring.profiles.active=dev > /tmp/campus-m1-backend.log 2>&1 &
-          npm --prefix frontend run dev > /tmp/campus-frontend.log 2>&1 &
-          for i in {1..60}; do
-            if curl -fsS http://127.0.0.1:8080/api/v1/system/health && curl -s http://127.0.0.1:8081/api/v1/m1/csrf -o /dev/null -w '%{http_code}' | grep -q 401 && curl -fsS http://127.0.0.1:5173/; then break; fi
-            sleep 1
-          done
-          node scripts/m2-local.mjs browser --confirm-database campus_e2e
-      - name: Test diagnostics
+          filter=()
+          case "${{ matrix.suite }}" in
+            identity) filter=('-Dtest=edu/campus/identity/**') ;;
+            m2) filter=('-Dtest=!edu/campus/identity/**') ;;
+          esac
+          mvn -B -ntp -f backend/pom.xml -pl "${{ matrix.module }}" \
+            -DfailIfNoTests=true "${filter[@]}" verify
+      - name: Save test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: tests-${{ matrix.suite }}
+          path: backend/${{ matrix.module }}/target/surefire-reports/
+      - name: Share the verified service
+        if: matrix.suite != 'identity'
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-${{ matrix.suite }}
+          # The wildcard preserves <module>/target/ for the downstream jobs.
+          path: backend/*/target/${{ matrix.module }}-*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  m3:
+    name: M3 maintenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - *java
+      - name: Verify M3 with embedded PostgreSQL
+        run: mvn -B -ntp -f backend/m3-maintenance/pom.xml -DfailIfNoTests=true verify
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-m3
+          path: backend/m3-maintenance/target/surefire-reports/
+      - name: Share the verified service
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-m3
+          path: backend/*/target/m3-maintenance-*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  integration:
+    name: Integration / M3 to M1 HTTP
+    needs: [database, backend, m3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - *java
+      - uses: actions/download-artifact@v4
+        with:
+          name: service-m1
+          path: backend
+      - name: Exercise the real M1 service without repeating M3 unit tests
+        run: |
+          mvn -B -ntp -f backend/m3-maintenance/pom.xml -Preal-m1 \
+            -DfailIfNoTests=true test-compile failsafe:integration-test failsafe:verify
+      - name: Save integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-real-m1
           path: |
-            backend/m2-approval/target/surefire-reports/
-            backend/m1-reservation/target/surefire-reports/
+            backend/m3-maintenance/target/failsafe-reports/
+            backend/m3-maintenance/target/m3-real-m1.log
+
+  browser:
+    name: E2E / ${{ matrix.label }}
+    needs: [database, frontend, backend, m3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: campus, label: Login and bookings }
+          - { suite: approval, label: Two-level approval }
+          - { suite: notifications, label: M1 + M2 + M3 notifications }
+          - { suite: m3, label: Maintenance }
+    services:
+      postgres:
+        # The M3 browser fixture provides its own embedded PostgreSQL.
+        image: ${{ matrix.suite != 'm3' && 'postgres:18.3' || '' }}
+        env: *postgres-env
+        ports: ["5432:5432"]
+        options: *postgres-health
+    steps:
+      - uses: actions/checkout@v4
+      - *java
+      - *node
+      - name: Restore verified services
+        uses: actions/download-artifact@v4
+        with:
+          pattern: service-*
+          merge-multiple: true
+          path: backend
+      - name: Install browser and dependencies
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: "60000"
+        run: |
+          sudo env GITHUB_ACTIONS=true python3 scripts/m3/prepare_ci_apt.py
+          cd frontend
+          npm ci --no-fund --no-audit
+          npx --no-install playwright install --with-deps chromium
+      - name: Prepare isolated browser database
+        if: matrix.suite != 'm3'
+        env: *test-env
+        run: bash .github/ci/database.sh "${{ matrix.suite }}"
+      - name: Resolve the password helper classpath for synthetic reviewers
+        if: matrix.suite == 'approval' || matrix.suite == 'notifications'
+        run: |
+          mvn -B -ntp -f backend/pom.xml -pl m2-approval dependency:build-classpath \
+            -Dmdep.outputFile=target/ci-classpath.txt
+      - name: Run ${{ matrix.label }}
+        if: matrix.suite != 'm3'
+        env: *test-env
+        run: node .github/ci/browser.mjs "${{ matrix.suite }}"
+      - name: Run M3 browser fixture
+        if: matrix.suite == 'm3'
+        run: |
+          mvn -B -ntp -f backend/m3-maintenance/pom.xml test-compile dependency:build-classpath \
+            -Dmdep.outputFile=target/test-classpath.txt
+          node scripts/m3/browser-test.mjs
+      - name: Save browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-${{ matrix.suite }}
+          include-hidden-files: true
+          path: |
             frontend/playwright-report/
             frontend/test-results/
+            backend/m3-maintenance/target/m3-browser/
+            .local/ci/*.log
+            .local/m3/browser-fixture.log
+            .local/m3/browser-vite.log
+
+  result:
+    name: CI result
+    if: always()
+    needs: [database, frontend, backend, m3, integration, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every group to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os, sys
+
+          results = json.loads(os.environ["RESULTS"])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for job, outcome in results.items():
+                  print(f"- {job} = {outcome['result']}", file=summary)
+          if not results or any(job["result"] != "success" for job in results.values()):
+              sys.exit("One or more required CI jobs did not pass.")
