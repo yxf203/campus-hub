@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
@@ -58,10 +59,7 @@ async function submit() {
 <template>
   <section>
     <p class="eyebrow">M1 · CHECK IN</p>
-    <h1>预约签到</h1>
-    <RouterLink to="/app" class="m1-text-button m1-button-link"
-      >返回校园资源功能</RouterLink
-    >
+    <WorkspacePageHeading>预约签到</WorkspacePageHeading>
     <p v-if="loading" class="muted" role="status">正在核对预约和签到信息…</p>
     <template v-else-if="booking">
       <section class="m1-card m1-checkin-card">

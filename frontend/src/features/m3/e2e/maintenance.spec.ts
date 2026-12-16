@@ -57,7 +57,7 @@ for (const mode of ["internal", "external"] as const) {
     ).toBeVisible();
     await expect(page.locator(".details")).toContainText("已上报 · 待定级");
     await expect(page.getByRole("button", { name: "保存派单" })).toHaveCount(0);
-    await page.getByRole("link", { name: "返回工作区" }).click();
+    await page.getByRole("link", { name: "返回校园资源功能" }).click();
     await expect(
       page.getByRole("heading", { name: "工作区", exact: true }),
     ).toBeVisible();

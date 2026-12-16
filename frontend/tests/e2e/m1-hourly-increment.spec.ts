@@ -185,3 +185,24 @@ test("risk service failure never opens a confirmation or submits", async ({
   await expect(page.locator(".el-message-box")).toHaveCount(0);
   expect(state.posts).toHaveLength(0);
 });
+
+test("clicking a selected hour again clears the seat and its confirmation", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  const hour = page.getByRole("button", { name: /13:00–14:00/ });
+  const seat = page.getByRole("button", { name: /JA101-01，可预约/ });
+  const submit = page.getByRole("button", { name: "确认所选座位" });
+  await hour.click();
+  await seat.click();
+  await expect(submit).toBeEnabled();
+  await hour.click();
+  await expect(hour).toHaveAttribute("aria-pressed", "false");
+  await expect(submit).toHaveCount(0);
+  await hour.click();
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button", { name: /15:00–16:00/ }).click();
+  await page.getByRole("button", { name: /14:00–15:00/ }).click();
+  await expect(page.getByRole("heading", { name: "选择座位" })).toHaveCount(0);
+  expect(state.posts).toHaveLength(0);
+});

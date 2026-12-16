@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
@@ -34,12 +35,9 @@ function rebook(roomCode: string, seatCode: string) {
 <template>
   <section>
     <p class="eyebrow">M1 · BOOKING HISTORY</p>
-    <RouterLink to="/app" class="m1-text-button m1-button-link"
-      >返回校园资源功能</RouterLink
-    >
     <div class="m1-page-heading">
       <div>
-        <h1>预约历史</h1>
+        <WorkspacePageHeading>预约历史</WorkspacePageHeading>
         <p class="muted">已取消、已完成和未签到的记录。</p>
       </div>
       <RouterLink

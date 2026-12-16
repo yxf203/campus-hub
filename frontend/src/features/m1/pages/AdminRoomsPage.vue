@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { errorMessage } from "../../../shared/api/client";
 import { useM1Access } from "../store";
@@ -134,10 +135,7 @@ async function saveSeat(input: SeatInput) {
 <template>
   <section>
     <p class="eyebrow">M1 · ADMINISTRATION</p>
-    <h1>房间与座位管理</h1>
-    <RouterLink class="m1-secondary-button" to="/app"
-      >返回校园资源功能</RouterLink
-    >
+    <WorkspacePageHeading>房间与座位管理</WorkspacePageHeading>
     <p class="muted">房间编码和座位编码会保留历史，停用不会删除原有记录。</p>
     <p v-if="buildingError" class="form-error" role="alert">
       {{ buildingError }}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../shared/components/WorkspacePageHeading.vue";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElTag } from "element-plus";
@@ -64,8 +65,7 @@ async function refresh() {
 </script>
 <template>
   <section>
-    <h1>我的通知</h1>
-    <p><RouterLink to="/app">返回校园资源功能</RouterLink></p>
+    <WorkspacePageHeading>我的通知</WorkspacePageHeading>
     <p role="status">
       未读通知：{{ notices.unreadCount }} 条 · 待审批：{{
         notices.pendingCount

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../shared/components/WorkspacePageHeading.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -165,8 +166,9 @@ async function withdraw(id: string) {
 </script>
 <template>
   <section>
-    <h1>{{ own ? "我的申请" : "审批待办" }}</h1>
-    <p><RouterLink to="/app">返回校园资源功能</RouterLink></p>
+    <WorkspacePageHeading>{{
+      own ? "我的申请" : "审批待办"
+    }}</WorkspacePageHeading>
     <p v-if="!own" role="status">待处理：{{ data.pendingCount ?? 0 }} 项</p>
     <form
       class="approval-toolbar filters"

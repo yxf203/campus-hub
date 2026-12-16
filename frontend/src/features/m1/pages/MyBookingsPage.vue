@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
@@ -68,13 +69,9 @@ onMounted(load);
 
 <template>
   <section>
-    <p class="eyebrow">M1 · MY BOOKINGS</p>
-    <RouterLink to="/app" class="m1-text-button m1-button-link"
-      >返回校园资源功能</RouterLink
-    >
     <div class="m1-page-heading">
       <div>
-        <h1>我的预约</h1>
+        <WorkspacePageHeading>我的预约</WorkspacePageHeading>
         <p class="muted">只显示当前登录账号的预约。</p>
       </div>
       <RouterLink

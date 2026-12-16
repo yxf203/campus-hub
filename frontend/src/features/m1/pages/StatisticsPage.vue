@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { errorMessage } from "../../../shared/api/client";
 import {
@@ -122,10 +123,7 @@ onMounted(() => {
   <section class="m1-statistics-page">
     <div>
       <p class="eyebrow">M1 · ADMINISTRATION</p>
-      <h1>预约统计</h1>
-      <RouterLink class="m1-secondary-button" to="/app"
-        >返回校园资源功能</RouterLink
-      >
+      <WorkspacePageHeading>预约统计</WorkspacePageHeading>
       <p class="muted">
         按上海日期查看授权房间的座位开放时长、预约使用、签到、取消与爽约情况。
       </p>
@@ -263,10 +261,6 @@ onMounted(() => {
 .m1-statistics-page {
   display: grid;
   gap: 20px;
-}
-
-.m1-statistics-page h1 {
-  margin-bottom: 8px;
 }
 
 .m1-statistics-filters {

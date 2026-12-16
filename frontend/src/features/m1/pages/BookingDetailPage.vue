@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
@@ -51,10 +52,7 @@ watch(
 
 <template>
   <section>
-    <h1>预约详情</h1>
-    <RouterLink class="m1-secondary-button" to="/app"
-      >返回校园资源功能</RouterLink
-    >
+    <WorkspacePageHeading>预约详情</WorkspacePageHeading>
     <p v-if="loading" role="status">正在加载预约详情…</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="faultError" class="muted">报修信息暂时无法查询，当前状态未知。</p>

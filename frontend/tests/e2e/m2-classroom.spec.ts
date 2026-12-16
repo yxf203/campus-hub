@@ -2,8 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 
 const room = process.env.M2_E2E_ROOM;
 const closedRoom = process.env.M2_E2E_CLOSED_ROOM;
+const username = process.env.E2E_MEMBER_USERNAME ?? "member";
 const password = process.env.APP_DEMO_PASSWORD;
-
 test.describe("M2 hourly classroom and application acceptance", () => {
   test.skip(
     !room,
@@ -13,7 +13,7 @@ test.describe("M2 hourly classroom and application acceptance", () => {
   async function signIn(page: Page) {
     if (!password) throw new Error("APP_DEMO_PASSWORD required");
     await page.goto("/login");
-    await page.getByLabel("账号", { exact: true }).fill("member");
+    await page.getByLabel("账号", { exact: true }).fill(username);
     await page.getByLabel("密码", { exact: true }).fill(password);
     await page.getByRole("button", { name: /登录工作区/ }).click();
     await expect(page).toHaveURL(/\/app$/);
@@ -539,5 +539,44 @@ test.describe("M2 hourly classroom and application acceptance", () => {
     const number = await page.getByTestId("application-number").textContent();
     await page.reload();
     await expect(page.getByTestId("application-number")).toHaveText(number!);
+  });
+
+  test("selected hours toggle off and keep the application window continuous", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await useFreshTestDate(page);
+    await page.route("**/api/v1/m2/classrooms/hourly**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const slot = body.items[0].slots[9];
+      slot.status = "PENDING_APPLICATION";
+      slot.pendingApplications = [
+        { startsAt: slot.startsAt, endsAt: slot.endsAt },
+      ];
+      await route.fulfill({ response, json: body });
+    });
+    await query(page);
+    const first = page.getByRole("button", { name: /09:00.*待审/ });
+    const last = page.getByRole("button", { name: /11:00.*12:00/ });
+    const summary = page.getByRole("region", { name: "已选时段" });
+    await first.click();
+    await expect(summary).toContainText("09:00–10:00");
+    await first.click();
+    await expect(summary).toHaveCount(0);
+    await expect(first).toHaveAttribute("aria-pressed", "false");
+    await first.press("Space");
+    await last.click();
+    await expect(summary).toContainText("09:00–12:00");
+    await expect(summary).toContainText("仍可提交");
+    await first.click();
+    await expect(summary).toContainText("10:00–12:00");
+    await expect(summary).not.toContainText("仍可提交");
+    await last.click();
+    await expect(summary).toContainText("10:00–11:00");
+    await page.getByRole("button", { name: /10:00.*11:00/ }).click();
+    await expect(
+      page.getByRole("button", { name: "申请整间教室" }),
+    ).toHaveCount(0);
   });
 });

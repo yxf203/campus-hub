@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "./WorkspacePageHeading.vue";
 defineProps<{ code: string; title: string; message: string }>();
 </script>
 <template>
   <main class="status-page">
     <p class="status-code">{{ code }}</p>
-    <h1>{{ title }}</h1>
+    <WorkspacePageHeading>{{ title }}</WorkspacePageHeading>
     <p class="muted">{{ message }}</p>
-    <RouterLink to="/app">返回工作区 →</RouterLink>
   </main>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import axios from "axios";
@@ -14,6 +15,9 @@ import type {
   HourlyClassroomQuery,
   PendingApplicationWindow,
 } from "../types";
+import { chooseHour, type HourSelection } from "../../../shared/hourSelection";
+import HourButton from "../../../shared/components/HourButton.vue";
+import HourSelectionHint from "../../../shared/components/HourSelectionHint.vue";
 import "../m2.css";
 
 const router = useRouter();
@@ -30,11 +34,8 @@ const error = ref("");
 const repairUnavailable = ref(false);
 const result = ref<HourlyClassroomPage | null>(null);
 const advisories = ref<FaultAdvisory[]>([]);
-const selection = ref<{
-  roomCode: string;
-  startHour: number;
-  endHour: number;
-} | null>(null);
+const selection = ref<HourSelection | null>(null);
+const selectionError = ref("");
 let controller: AbortController | null = null;
 let lastQuery: HourlyClassroomQuery | null = null;
 
@@ -47,8 +48,8 @@ const selectedRoom = computed(
 const selectedWindow = computed(() => {
   if (!selection.value) return null;
   return {
-    startsAt: `${filters.date}T${String(selection.value.startHour).padStart(2, "0")}:00:00+08:00`,
-    endsAt: `${filters.date}T${String(selection.value.endHour).padStart(2, "0")}:00:00+08:00`,
+    startsAt: `${filters.date}T${String(selection.value.start).padStart(2, "0")}:00:00+08:00`,
+    endsAt: `${filters.date}T${String(selection.value.end).padStart(2, "0")}:00:00+08:00`,
   };
 });
 const selectedPending = computed(() => {
@@ -95,6 +96,7 @@ function changed(clearSelection = true) {
   repairUnavailable.value = false;
   lastQuery = null;
   error.value = "";
+  selectionError.value = "";
   if (clearSelection) selection.value = null;
 }
 
@@ -102,52 +104,53 @@ function selectable(slot: HourlyAvailabilitySlot) {
   return slot.status === "AVAILABLE" || slot.status === "PENDING_APPLICATION";
 }
 
+const slotTones = {
+  AVAILABLE: "green",
+  PENDING_APPLICATION: "yellow",
+  BOOKED: "red",
+  UNAVAILABLE: "grey",
+} as const;
+
 function selectSlot(room: HourlyClassroom, hour: number) {
-  const slot = room.slots[hour];
-  if (!slot || !selectable(slot) || hour === 23) return;
-  const current = selection.value;
-  if (
-    !current ||
-    current.roomCode !== room.roomCode ||
-    (hour >= current.startHour && hour < current.endHour)
-  ) {
-    selection.value = {
-      roomCode: room.roomCode,
-      startHour: hour,
-      endHour: hour + 1,
-    };
-    return;
-  }
-  const startHour = Math.min(current.startHour, hour);
-  const endHour = Math.max(current.endHour, hour + 1);
-  if (endHour - startHour > 4) {
-    error.value = "一次只能选择连续 1–4 小时，请缩短所选时段。";
-    return;
-  }
-  const range = room.slots.slice(startHour, endHour);
-  if (range.some((item) => !selectable(item))) {
-    error.value = "选择的连续时段中有不可申请小时，请调整选择。";
-    return;
-  }
-  error.value = "";
-  selection.value = { roomCode: room.roomCode, startHour, endHour };
+  const slots = room.slots.map((slot, index) => ({
+    hour: index,
+    selectable: selectable(slot) && index !== 23,
+  }));
+  const choice = chooseHour(selection.value, room.roomCode, hour, slots, 4);
+  selectionError.value = choice.error;
+  selection.value = choice.selection;
 }
 
-function slotText(slot: HourlyAvailabilitySlot) {
+function slotText(slot: HourlyAvailabilitySlot, compact = false) {
   if (slot.status === "AVAILABLE") return "可申请";
-  if (slot.status === "PENDING_APPLICATION") return "待审 · 仍可申请";
-  if (slot.status === "BOOKED") return "已有预约/占用";
-  return (
-    slot.reasonCodes.map((code) => reasonLabels[code] ?? code).join("、") ||
-    "不可申请"
-  );
+  if (slot.status === "PENDING_APPLICATION")
+    return compact ? "待审可选" : "待审 · 仍可申请";
+  const reasons = slot.reasonCodes
+    .map((code) => reasonLabels[code] ?? code)
+    .join("、");
+  if (slot.status === "BOOKED") {
+    if (!compact) return reasons || "已有预约或占用";
+    if (slot.reasonCodes.includes("ROOM_OCCUPANCY_CONFLICT")) return "整室占用";
+    if (slot.reasonCodes.includes("MAINTENANCE_CONFLICT")) return "维修占用";
+    return "已有预约";
+  }
+  if (compact) {
+    if (slot.reasonCodes.includes("CROSS_DAY_WINDOW")) return "跨日禁选";
+    if (slot.reasonCodes.includes("PAST_TIME")) return "已过期";
+    if (
+      slot.reasonCodes.length === 1 &&
+      slot.reasonCodes[0] === "OUTSIDE_OPENING_HOURS"
+    )
+      return "未开放";
+  }
+  return reasons || "不可申请";
 }
 
 function isSelected(room: HourlyClassroom, hour: number) {
   return (
     selection.value?.roomCode === room.roomCode &&
-    hour >= selection.value.startHour &&
-    hour < selection.value.endHour
+    hour >= selection.value.start &&
+    hour < selection.value.end
   );
 }
 
@@ -234,8 +237,7 @@ onBeforeUnmount(() => controller?.abort());
 
 <template>
   <section class="m2-page">
-    <RouterLink to="/app">返回工作区</RouterLink>
-    <h1>教室查询</h1>
+    <WorkspacePageHeading>教室查询</WorkspacePageHeading>
     <p class="m2-muted">
       先选日期和教学楼，再按小时选择连续时段。时间统一使用北京时间。
     </p>
@@ -318,6 +320,10 @@ onBeforeUnmount(() => controller?.abort());
         ><span><i class="unavailable" />不可申请</span
         ><span>查询失败时状态未知且不可选</span>
       </div>
+      <HourSelectionHint v-if="result.items.length" />
+      <p v-if="selectionError" role="alert" class="m2-error">
+        {{ selectionError }}
+      </p>
       <p v-if="!result.items.length" class="m2-panel">
         没有符合筛选条件的教室。
       </p>
@@ -350,23 +356,19 @@ onBeforeUnmount(() => controller?.abort());
             class="m2-hourly-grid"
             :aria-label="`${room.roomCode}逐小时状态`"
           >
-            <button
+            <HourButton
               v-for="(slot, hour) in room.slots"
               :key="slot.startsAt"
-              type="button"
-              :class="[
-                'm2-hour-slot',
-                `is-${slot.status.toLowerCase()}`,
-                { 'is-selected': isSelected(room, hour) },
-              ]"
+              class="m2-hour-slot"
+              :selected="isSelected(room, hour)"
+              :tone="slotTones[slot.status]"
+              :label="`${String(hour).padStart(2, '0')}:00`"
               :disabled="!selectable(slot) || hour === 23 || busy"
               :aria-label="`${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00，${slotText(slot)}`"
               :title="slotText(slot)"
               @click="selectSlot(room, hour)"
+              >{{ slotText(slot, true) }}</HourButton
             >
-              <strong>{{ String(hour).padStart(2, "0") }}:00</strong
-              ><small>{{ slotText(slot) }}</small>
-            </button>
           </div>
         </article>
       </div>
@@ -391,9 +393,9 @@ onBeforeUnmount(() => controller?.abort());
         <p>
           {{ selectedRoom.buildingName }}（{{ selectedRoom.buildingCode }}）·
           {{ selectedRoom.roomCode }} ·
-          {{ String(selection.startHour).padStart(2, "0") }}:00–{{
-            String(selection.endHour).padStart(2, "0")
-          }}:00 · {{ selection.endHour - selection.startHour }} 小时
+          {{ String(selection.start).padStart(2, "0") }}:00–{{
+            String(selection.end).padStart(2, "0")
+          }}:00 · {{ selection.end - selection.start }} 小时
         </p>
         <div v-if="selectedPending.length" class="m2-warning">
           <p>
