@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import axios from "axios";
@@ -21,7 +22,10 @@ import {
   type RiskWindow,
   type SeatMap,
 } from "../api/hourly";
-import { chooseHour, slotTone, type HourSelection } from "../hourlySelection";
+import { slotTone } from "../hourlySelection";
+import { chooseHour, type HourSelection } from "../../../shared/hourSelection";
+import HourButton from "../../../shared/components/HourButton.vue";
+import HourSelectionHint from "../../../shared/components/HourSelectionHint.vue";
 import { useM1Access } from "../store";
 
 const route = useRoute();
@@ -313,10 +317,7 @@ async function book() {
 
 <template>
   <section class="hourly-page">
-    <h1>搜索并预约座位</h1>
-    <RouterLink to="/app" class="m1-text-button m1-button-link"
-      >返回校园资源功能</RouterLink
-    >
+    <WorkspacePageHeading flush>搜索并预约座位</WorkspacePageHeading>
     <p>选择日期和教学楼，再选择同一房间内连续的时段与座位。</p>
     <div class="m1-card hourly-filters">
       <label class="m1-field"
@@ -356,7 +357,8 @@ async function book() {
       <p class="legend">
         绿色 宽松 · 黄色 较忙 · 橙色 紧张 · 红色 已满 · 灰色 不可预约
       </p>
-      <p v-if="!result.rooms.length">该楼暂时没有可查看的房间。</p>
+      <HourSelectionHint v-if="result.rooms.length" />
+      <p v-else>该楼暂时没有可查看的房间。</p>
       <div v-for="room in result.rooms" :key="room.roomCode" class="room-row">
         <strong>{{ room.name }}（{{ room.roomCode }}）</strong>
         <span
@@ -366,23 +368,23 @@ async function book() {
           🔧 有报修</span
         >
         <div class="hours" :aria-label="`${room.roomCode} 每小时可预约情况`">
-          <button
+          <HourButton
             v-for="slot in room.slots"
             :key="slot.hour"
-            type="button"
             class="hour-slot"
-            :class="[
-              slotTone(slot.available, slot.availableSeats, slot.totalSeats),
-              { selected: isSelected(room.roomCode, slot.hour) },
-            ]"
+            :label="`${hourText(slot.hour)}–${hourText(slot.hour + 1)}`"
+            :tone="
+              slotTone(slot.available, slot.availableSeats, slot.totalSeats)
+            "
             :disabled="!slot.selectable || booking"
-            :aria-pressed="isSelected(room.roomCode, slot.hour)"
+            :selected="isSelected(room.roomCode, slot.hour)"
             @click="select(room, slot.hour)"
           >
-            <span>{{ hourText(slot.hour) }}–{{ hourText(slot.hour + 1) }}</span
-            ><span>{{ slotText(slot) }}</span>
-            <span v-if="hasRisk(room.roomCode, slot.hour)">有整教室申请</span>
-          </button>
+            {{ slotText(slot) }}
+            <span v-if="hasRisk(room.roomCode, slot.hour)" class="risk-label"
+              >有整教室申请</span
+            >
+          </HourButton>
         </div>
       </div>
     </section>
@@ -484,11 +486,18 @@ async function book() {
 }
 .hours {
   display: flex;
-  gap: 0.35rem;
+  gap: var(--space-2);
   overflow-x: auto;
-  padding: 0.6rem 0;
+  padding: 0.6rem 3px;
 }
-.hour-slot,
+.hour-slot {
+  flex: 0 0 7.5rem;
+  font-size: 13px;
+}
+.risk-label {
+  display: block;
+  font-weight: 600;
+}
 .seat {
   display: grid;
   gap: 0.25rem;
@@ -497,28 +506,10 @@ async function book() {
   border-radius: 0.4rem;
   text-align: left;
 }
-.hour-slot {
-  min-width: 7.2rem;
-  font-size: 0.78rem;
-}
-.hour-slot.green,
 .seat:not(:disabled) {
   background: #e1f3e7;
   color: #184e2e;
 }
-.hour-slot.yellow {
-  background: #fff4c2;
-  color: #5e4800;
-}
-.hour-slot.orange {
-  background: #ffe2cc;
-  color: #743400;
-}
-.hour-slot.red {
-  background: #f9dada;
-  color: #792525;
-}
-.hour-slot.grey,
 .seat:disabled {
   background: #edf0f2;
   color: #56616a;
@@ -531,7 +522,6 @@ async function book() {
   background: #dfe3e6;
   color: #46515a;
 }
-.hour-slot.selected,
 .seat.selected {
   outline: 3px solid #245cb3;
   outline-offset: 1px;

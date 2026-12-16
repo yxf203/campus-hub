@@ -70,8 +70,13 @@ async function post(
     data,
   });
 }
+// The CI room is fresh for this run. The single worker uses a different date for each submission.
+let windowNumber = 0;
 function testWindow() {
-  const date = new Date(Date.now() + (30 + randomInt(3000)) * 86400000)
+  const offset = process.env.CAMPUS_CI_FIXTURES
+    ? windowNumber++
+    : randomInt(3000);
+  const date = new Date(Date.now() + (30 + offset) * 86400000)
     .toISOString()
     .slice(0, 10);
   return {
@@ -174,8 +179,10 @@ test("real M1 protects an earlier committed booking at submission", async ({
     const booked = await booking.json();
     const { response } = await submit(a, times);
     expect(response.status()).toBe(409);
-    expect((await response.json()).message).toContain(
-      "PERSONAL_BOOKING_CONFLICT",
+    const conflict = await response.json();
+    expect(conflict.code).toBe("ROOM_UNAVAILABLE");
+    expect(conflict.conflicts).toContainEqual(
+      expect.objectContaining({ reasonCode: "PERSONAL_BOOKING_CONFLICT" }),
     );
     expect(
       sql(`SELECT status FROM m1_booking WHERE public_id='${booked.id}'`),
@@ -192,6 +199,7 @@ test("real M1 protects an earlier committed booking at submission", async ({
 test("two reviewers, notifications, real M1 receipt and later booking cancellation", async ({
   browser,
 }) => {
+  test.setTimeout(90000);
   const a = await browser.newContext(),
     b = await browser.newContext(),
     c = await browser.newContext();
@@ -210,15 +218,38 @@ test("two reviewers, notifications, real M1 receipt and later booking cancellati
         `SELECT count(*) FROM d_notification WHERE type='M2_APPROVAL_TASK' AND object_id IN (SELECT id::text FROM m2_approval_task WHERE level=2 AND case_id=(SELECT id FROM m2_approval_case WHERE application_id='${app}'))`,
       ),
     ).toBe("0");
-    // Existing M1 API permits this later booking. Risk-confirmation UI remains an explicit M1 dependency.
+    // M1 must reject an unconfirmed booking, then accept the current risk token.
+    const bookingTimes = {
+      seatCode: seat,
+      startsAt: data.startsAt,
+      endsAt: data.endsAt,
+    };
+    const unconfirmed = await post(a, "/m1/bookings", bookingTimes, true);
+    expect(unconfirmed.status(), await unconfirmed.text()).toBe(409);
+    expect((await unconfirmed.json()).code).toBe(
+      "M2_RISK_CONFIRMATION_REQUIRED",
+    );
+    const risk = await a.request.get(
+      `${base}/api/v1/m1/availability/risk-window`,
+      {
+        params: {
+          roomCode: room!,
+          date: data.startsAt.slice(0, 10),
+          startsAt: data.startsAt,
+          durationHours: 2,
+        },
+      },
+    );
+    expect(risk.status(), await risk.text()).toBe(200);
+    const snapshot = await risk.json();
+    expect(snapshot.windows).toContainEqual(
+      expect.objectContaining({ roomCode: room }),
+    );
+    expect(snapshot.confirmationToken).toBeTruthy();
     const later = await post(
       a,
       "/m1/bookings",
-      {
-        seatCode: seat,
-        startsAt: data.startsAt,
-        endsAt: data.endsAt,
-      },
+      { ...bookingTimes, riskConfirmationToken: snapshot.confirmationToken },
       true,
     );
     expect(later.status(), await later.text()).toBe(201);
@@ -254,7 +285,7 @@ test("two reviewers, notifications, real M1 receipt and later booking cancellati
       .getByRole("status")
       .filter({ hasText: "未读通知" });
     await expect(summary).toHaveText(
-      `未读通知：0 条 · 待审批：${otherTasks + 1} 项`,
+      `未读通知：0 条 · 待审批：${otherTasks + 1} 项 · 报修待办：0 项`,
     );
     const card = secondPage
       .locator("article")
@@ -286,17 +317,20 @@ test("two reviewers, notifications, real M1 receipt and later booking cancellati
         `SELECT count(*) FROM m1_outbox WHERE event_key='BOOKING_CANCELLED_EXTERNAL:${booking.id}'`,
       ),
     ).toBe("1");
-    // No fabricated D cancellation notice without a public M1 cancellation event/recipient contract.
+    await notice(a, "M1_BOOKING_SUCCESS", booking.id);
+    const cancelled = await notice(a, "M1_EXTERNAL_CANCELLATION", booking.id);
+    expect(cancelled.content).toContain("整教室占用");
+    expect(cancelled.target_path).toBe("/app/m1/bookings/history");
     expect(
       sql(
-        `SELECT count(*) FROM d_notification WHERE type='M1_BOOKING_CANCELLED' AND object_id='${booking.id}'`,
+        `SELECT count(*) FROM d_notification WHERE type='M1_EXTERNAL_CANCELLATION' AND object_id='${booking.id}'`,
       ),
-    ).toBe("0");
+    ).toBe("1");
     await secondPage.goto("/app/notifications");
     await readAll(c);
     await secondPage.getByRole("button", { name: "刷新通知" }).click();
     await expect(summary).toHaveText(
-      `未读通知：0 条 · 待审批：${otherTasks} 项`,
+      `未读通知：0 条 · 待审批：${otherTasks} 项 · 报修待办：0 项`,
     );
     await expect(secondPage.getByTestId("notification-dot")).toHaveCount(
       otherTasks > 0 ? 1 : 0,

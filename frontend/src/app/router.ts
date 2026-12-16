@@ -67,7 +67,7 @@ export const router = createRouter({
       props: {
         code: "404",
         title: "页面未找到",
-        message: "请检查地址，或返回工作区。",
+        message: "请检查页面地址。",
       },
     },
   ],

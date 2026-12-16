@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspacePageHeading from "../../../shared/components/WorkspacePageHeading.vue";
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
@@ -300,12 +301,9 @@ onUnmounted(() => {
 
 <template>
   <section class="maintenance" aria-labelledby="maintenance-title">
-    <div class="heading">
-      <div>
-        <h1 id="maintenance-title">物业报修</h1>
-      </div>
-      <RouterLink to="/app">返回工作区</RouterLink>
-    </div>
+    <WorkspacePageHeading flush title-id="maintenance-title"
+      >物业报修</WorkspacePageHeading
+    >
     <p v-if="error" role="alert" class="form-error">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="loading" role="status">正在加载工单…</p>
@@ -713,14 +711,10 @@ onUnmounted(() => {
   gap: var(--space-4);
   flex-wrap: wrap;
 }
-h1,
 h2,
 h3,
 p {
   margin: 0 0 var(--space-3);
-}
-h1 {
-  font-size: 28px;
 }
 h2 {
   font-size: 20px;

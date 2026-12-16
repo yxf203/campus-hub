@@ -49,6 +49,14 @@ $env:DB_URL="jdbc:postgresql://127.0.0.1:$DatabasePort/$testDatabase"
 $env:M1_DB_URL=$env:DB_URL
 $env:IDENTITY_API_URL=$testBackend
 $env:M1_PUBLIC_ORIGIN=$testBase
+# Keep risk checks and the M1 bell on the isolated test services, even with a live dev server.
+$env:M1_M2_RISK_URL="$testBackend/api/v1/internal/m2/booking-risks"
+$env:M1_M2_RISK_TOKEN=[guid]::NewGuid().ToString('N')
+$env:M2_M1_RISK_TOKEN=$env:M1_M2_RISK_TOKEN
+$env:M1_D_NOTIFICATION_URL="$testBackend/api/v1/internal/notifications/M1"
+$env:D_NOTIFICATION_M1_TOKEN=[guid]::NewGuid().ToString('N')
+$env:M1_BELL_ENABLED='true'
+$env:M1_BELL_DELAY_MS='1000'
 $env:M1_BOOTSTRAP_ADMIN_USERNAME='member'
 $env:IDENTITY_API_PROXY_TARGET=$testBackend
 $env:M1_API_PROXY_TARGET=$testM1

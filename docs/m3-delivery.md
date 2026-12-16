@@ -1,5 +1,7 @@
 # C组M3交付与操作入口
 
+> M3 的持续集成已并入 [Campus CI](testing/campus-ci.md)。模块测试、真实 M1 接口联调、报修浏览器验收分别显示。下方保留早期分工和交付记录。
+
 代码根目录：当前 Windows 工作区 `C:\Users\dell\Desktop\lab\campus-hub`；本地分支：`codex/m3-member5-workorders`。AI没有commit或push，由成员本人检查并上传。
 
 | 材料             | 路径                                                                            |
@@ -39,7 +41,7 @@ git add backend/m3-maintenance frontend/src/features/m3 \
   docs/risks/m3-register.md \
   docs/ai-worklog/m3-member5.md docs/ai-worklog/m3-member6.md \
   docs/testing/m3-test-plan.md \
-  docs/m3-delivery.md docs/handover.md scripts/m3 .github/workflows/m3.yml
+  docs/m3-delivery.md docs/handover.md scripts/m3
 git diff --cached --check
 git diff --cached --stat
 # 阅读确认暂存内容后，再由本人提交

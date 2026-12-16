@@ -130,16 +130,16 @@
   border-radius: 4px;
 }
 .m2-hourly-legend i.available {
-  background: #dcfce7;
+  background: #e1f6eb;
 }
 .m2-hourly-legend i.pending {
-  background: #fef3c7;
+  background: #fff3cc;
 }
 .m2-hourly-legend i.booked {
-  background: #fee2e2;
+  background: #fee6e5;
 }
 .m2-hourly-legend i.unavailable {
-  background: #e2e8f0;
+  background: #f1f5f9;
 }
 .m2-hourly-room {
   padding: 18px;
@@ -164,50 +164,14 @@
 }
 .m2-hourly-grid {
   display: grid;
-  grid-template-columns: repeat(12, minmax(56px, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 6px;
   margin-top: 16px;
 }
-.m2-hour-slot {
-  min-height: 64px;
-  padding: 6px 3px;
-  border: 1px solid #94a3b8;
-  border-radius: 7px;
-  color: #1e293b;
-  font: inherit;
-  cursor: pointer;
-}
-.m2-hour-slot strong,
-.m2-hour-slot small {
-  display: block;
-}
-.m2-hour-slot small {
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.25;
-}
-.m2-hour-slot.is-available {
-  background: #dcfce7;
-}
-.m2-hour-slot.is-pending_application {
-  background: #fef3c7;
-}
-.m2-hour-slot.is-booked {
-  background: #fee2e2;
-}
-.m2-hour-slot.is-unavailable {
-  background: #e2e8f0;
-}
-.m2-hour-slot.is-selected {
-  outline: 3px solid #2563eb;
-  outline-offset: 1px;
-}
-.m2-hour-slot:disabled {
-  cursor: not-allowed;
-}
-.m2-hour-slot:focus-visible {
-  outline: 3px solid #1d4ed8;
-  outline-offset: 2px;
+@media (min-width: 721px) and (max-width: 948px) {
+  .m2-hourly-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 .m2-hourly-rooms {
   display: grid;
