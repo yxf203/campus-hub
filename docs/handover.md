@@ -1,5 +1,12 @@
 # 当前交接 · 2026-10-21
 
+## M1 独立评审与跟进 · 2026-12-16
+
+- 以独立评审人身份核对 PR #10（A/M1 增量）：V020 全局迁移编号与最小授权、M1↔M2 待审风险查询与确认令牌、M1→D 通知 outbox、M1→M3 报修游标分页、新增接口权限与前端接线；CI run 49580080513（f9a3635）通过。结论为通过，评审记录已写入 [责任认领](ownership.md)。
+- 跟进分支 `chore/m1-review-followup` 在评审通过基础上做三项非阻断改进：`PendingRiskClient` 失败原因结构化 WARN 日志、连接/请求超时可配置（默认 2000/3000 ms，允许 100–10000 ms）；M3 占用在分时余量中显示“房间维护中”而非“房间已停用”；README 增加 M1 增量对接配置表与验证步骤。
+- 验证：`PendingRiskClientTest` 4 项通过（含新增的异常响应按不可用处理、超时越界拒绝构造）。`HourlyAvailabilityIntegrationTest` 新增 M3 占用原因用例需隔离数据库，本机未运行，结果以远程 CI 为准。
+- 遗留：`BookingService` 在持锁事务内同步调用 M2（最长约 3 秒）可能放大锁竞争，本轮未改动；`M1BuildingController` 对 principal 的直接强转待整理。
+
 ## 登录与 M2 审批集成测试隔离 · 2026-12-16
 
 - [合并 #10 后的失败记录](https://github.com/yxf203/campus-hub/actions/runs/49718268968/job/153155265972) 中，`confirmingAndApprovedCannotWithdraw` 在手动确认后仍读到 `CONFIRMING`。登录、M2 申请和审批测试共用 `campus_test`。Spring 缓存先前测试的应用上下文，后台轮询可能先领取下一组的任务。未配置占用接口的旧上下文将任务标为 `UNKNOWN` 并推迟 30 秒重试。

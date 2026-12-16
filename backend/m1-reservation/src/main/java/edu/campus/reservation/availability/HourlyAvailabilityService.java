@@ -88,14 +88,16 @@ public class HourlyAvailabilityService {
                 int hour = rs.getInt("h");
                 int total = rs.getInt("total_seats");
                 int free = Math.max(0, total - rs.getInt("booked_seats"));
+                String occupancySource = rs.getString("occupancy_source");
                 String reason = null;
                 if (!rs.getBoolean("active")) reason = "房间已停用";
                 else if (hour == 23) reason = "不能跨营业日预约";
                 else if (!dayStart.plusHours(hour).toInstant().isAfter(clock.instant())) reason = "时段已过";
                 else if (!rs.getBoolean("opened")) reason = "不在开放时间内";
                 else if (total == 0) reason = "没有启用座位";
-                else if ("M2".equals(rs.getString("occupancy_source"))) reason = "整教室已占用";
-                else if (rs.getString("occupancy_source") != null) reason = "房间已停用";
+                else if ("M2".equals(occupancySource)) reason = "整教室已占用";
+                else if ("M3".equals(occupancySource)) reason = "房间维护中";
+                else if (occupancySource != null) reason = "房间已停用";
                 boolean available = reason == null;
                 room.slots().add(new HourSlot(hour, total, free, available, available && free > 0,
                     available && free == 0 ? "座位已满" : reason));
