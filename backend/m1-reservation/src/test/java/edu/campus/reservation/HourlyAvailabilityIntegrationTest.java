@@ -76,6 +76,24 @@ class HourlyAvailabilityIntegrationTest {
     }
 
     @Test
+    void maintenanceOccupancyUsesItsOwnReasonInsteadOfAGenericDisabledRoom() {
+        String maintenanceRoom = "JA" + Math.abs(UUID.randomUUID().getLeastSignificantBits() % 1_000_000_000L);
+        db.update("INSERT INTO m1_room(room_code, name, building_code) VALUES (?, ?, 'JA')",
+            maintenanceRoom, maintenanceRoom);
+        db.update("INSERT INTO m1_opening_hour(room_code, day_of_week, opens_at, closes_at) VALUES (?, ?, '09:00', '14:00')",
+            maintenanceRoom, DATE.getDayOfWeek().getValue());
+        db.update("INSERT INTO m1_seat(seat_code, room_code, outlet_type) VALUES (?, ?, 'NONE')",
+            maintenanceRoom + "-01", maintenanceRoom);
+        db.update("INSERT INTO m1_occupancy_block(source, source_id, source_version, room_code, state, starts_at, ends_at, reason) VALUES ('M3', ?, 1, ?, 'ACTIVE', ?, ?, '报修停用')",
+            UUID.randomUUID().toString(), maintenanceRoom, time(10), time(11));
+        var result = service.hours(STUDENT, DATE, "JA").rooms().stream()
+            .filter(item -> item.roomCode().equals(maintenanceRoom)).findFirst().orElseThrow();
+        assertEquals("房间维护中", result.slots().get(10).reason());
+        assertFalse(result.slots().get(10).available());
+        assertTrue(result.slots().get(9).available());
+    }
+
+    @Test
     void seatMapOnlyAllowsSeatsFreeThroughoutTheWholeSelection() {
         var map = service.seats(STUDENT, DATE, time(9), 2, room);
         assertEquals("OCCUPIED", map.seats().stream().filter(s -> s.seatCode().equals(code(1))).findFirst().orElseThrow().status());
@@ -130,7 +148,7 @@ class HourlyAvailabilityIntegrationTest {
         server.start();
         try {
             var client = new PendingRiskClient(new ObjectMapper().findAndRegisterModules(),
-                "http://127.0.0.1:" + server.getAddress().getPort() + "/risk", "test-risk-secret");
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/risk", "test-risk-secret", 2000, 3000);
             var risks = new PendingRiskService(client, service, "test-secret-at-least-32-bytes-long");
             var snapshot = risks.snapshot(STUDENT, DATE, room, time(9), 1);
             assertEquals(1, snapshot.windows().size());

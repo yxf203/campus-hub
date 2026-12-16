@@ -41,6 +41,8 @@ m1:
   m2-risk:
     url: ${M1_M2_RISK_URL:http://127.0.0.1:8080/api/v1/internal/m2/booking-risks}
     token: ${M1_M2_RISK_TOKEN:}
+    connect-timeout-ms: ${M1_M2_RISK_CONNECT_TIMEOUT_MS:2000}
+    request-timeout-ms: ${M1_M2_RISK_REQUEST_TIMEOUT_MS:3000}
   scheduler:
     enabled: ${M1_SCHEDULER_ENABLED:true}
     fixed-delay: ${M1_SCHEDULER_DELAY_MS:60000}
