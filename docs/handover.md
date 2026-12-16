@@ -1,5 +1,15 @@
 # 当前交接 · 2026-10-21
 
+## 登录与 M2 审批集成测试隔离 · 2026-12-16
+
+- [合并 #10 后的失败记录](https://github.com/yxf203/campus-hub/actions/runs/49718268968/job/153155265972) 中，`confirmingAndApprovedCannotWithdraw` 在手动确认后仍读到 `CONFIRMING`。登录、M2 申请和审批测试共用 `campus_test`。Spring 缓存先前测试的应用上下文，后台轮询可能先领取下一组的任务。未配置占用接口的旧上下文将任务标为 `UNKNOWN` 并推迟 30 秒重试。
+- 这三个集成测试类在各类完成后用 `@DirtiesContext(AFTER_CLASS)` 关闭上下文。审批测试同时核对资源初始状态、占用请求次数从 0 变为 1、最终确认状态和两个阶段的撤回限制。未更改应用调度、重试、接口或数据库迁移。
+- 使用两套已迁移至 V020 的隔离测试库，保留审批测试自己的轮询配置。按下方命令加快其他上下文的轮询，修正前复现相同报错并在数据库观察到延迟重试，修正后 3 项通过。默认设置下 `mvn -f backend/pom.xml verify` 通过，M1 114 项、登录和 M2 74 项，均无跳过。浏览器结果以新提交的 GitHub Actions 为准。
+
+```powershell
+mvn -f backend/pom.xml -pl m2-approval '-Dsurefire.runOrder=reversealphabetical' '-Dm2.approval.poll-ms=50' '-Dtest=AuthenticationIntegrationTest#unauthenticatedAndCsrfFailuresAreRejected,M2IntegrationTest#queryUsesRealResourceAndConfiguredLimit,ApprovalWorkflowIntegrationTest#confirmingAndApprovedCannotWithdraw' test
+```
+
 ## M1 楼宇、分时选座与通知增量 · 2026-12-15
 
 - 已在本地 `m1-increment` 实现楼宇建房与批量座位、逐小时余量和连续选座、M2 待审风险确认、楼宇统计、D 站内通知与 M3 报修提醒。保留历史房间编号和原邮件流程。
