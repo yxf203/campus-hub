@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class StatisticsRepository {
+    public record RoomInfo(String roomCode, String buildingCode, String buildingName) {}
     public record RoomDay(LocalDate date, String roomCode, boolean roomActive, int activeSeatCount,
         LocalTime opensAt, LocalTime closesAt) {}
     public record ExternalBlock(String roomCode, OffsetDateTime startsAt, OffsetDateTime endsAt) {}
@@ -26,8 +27,12 @@ public class StatisticsRepository {
         this.db = db;
     }
 
-    public List<String> allRoomCodes() {
-        return db.queryForList("SELECT room_code FROM m1_room ORDER BY room_code", String.class);
+    public List<RoomInfo> allRooms() {
+        return db.query("""
+            SELECT r.room_code, r.building_code, b.building_name FROM m1_room r
+            LEFT JOIN campus_building b ON b.building_code = r.building_code ORDER BY r.room_code
+            """, (rs, row) -> new RoomInfo(rs.getString("room_code"), rs.getString("building_code"),
+                rs.getString("building_name")));
     }
 
     public List<RoomDay> findRoomDays(LocalDate from, LocalDate to, List<String> roomCodes) {

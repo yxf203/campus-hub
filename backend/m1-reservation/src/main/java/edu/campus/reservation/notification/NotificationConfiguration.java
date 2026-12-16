@@ -6,9 +6,22 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration(proxyBeanMethods = false)
 public class NotificationConfiguration {
+    @Bean(name = "taskScheduler")
+    @ConditionalOnMissingBean(TaskScheduler.class)
+    ThreadPoolTaskScheduler notificationTaskScheduler() {
+        // D and M3 have bounded but independent network waits. Neither should stall the
+        // reservation lifecycle and existing mail scheduler on Spring's single default thread.
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(3);
+        scheduler.setThreadNamePrefix("m1-scheduler-");
+        return scheduler;
+    }
+
     @Bean
     @ConditionalOnMissingBean(VerifiedEmailProvider.class)
     VerifiedEmailProvider unavailableVerifiedEmailProvider() {

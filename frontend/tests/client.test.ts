@@ -157,6 +157,13 @@ describe("shared API session expiry", () => {
     expect(dispatchEvent).not.toHaveBeenCalled();
   });
 
+  it("keeps the workspace session when M3 rejects a session that identity still accepts", async () => {
+    await expect(
+      api.get("/m3/fault-advisories?roomCode=JA101"),
+    ).rejects.toBeInstanceOf(AxiosError);
+    expect(dispatchEvent).not.toHaveBeenCalled();
+  });
+
   it("expires the workspace session when M1 and identity both reject it", async () => {
     identityStatus = 401;
 

@@ -51,6 +51,29 @@ test("member can view a past booking and start a new search for its seat", async
       ),
     });
   });
+  await page.route("**/api/v1/m1/availability/hourly?**", (route) => {
+    const building = new URL(route.request().url()).searchParams.get(
+      "buildingCode",
+    );
+    return route.fulfill({
+      status: 200,
+      json: {
+        maxContinuousHours: 4,
+        rooms:
+          building === "UNASSIGNED"
+            ? [
+                {
+                  roomCode: "LIB-A",
+                  name: "历史房间",
+                  buildingCode: null,
+                  buildingName: null,
+                  slots: [],
+                },
+              ]
+            : [],
+      },
+    });
+  });
 
   await page.goto("/login");
   await page.getByLabel("账号", { exact: true }).fill("member");
@@ -65,5 +88,8 @@ test("member can view a past booking and start a new search for its seat", async
   await page.getByRole("button", { name: "再约一次" }).click();
 
   await expect(page).toHaveURL(/\/app\/m1\/search\?.*roomCode=LIB-A/);
-  await expect(page.getByLabel("房间")).toHaveValue("LIB-A");
+  await expect(page.getByLabel("教学楼")).toHaveValue("UNASSIGNED");
+  await expect(
+    page.locator(".room-row").filter({ hasText: "LIB-A" }),
+  ).toBeVisible();
 });

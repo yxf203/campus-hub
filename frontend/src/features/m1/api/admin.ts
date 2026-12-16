@@ -1,6 +1,7 @@
 import { api } from "../../../shared/api/client";
 import type {
   M1User,
+  Building,
   RoleAssignment,
   RoleAssignmentInput,
   RoleCatalog,
@@ -12,10 +13,19 @@ import type {
   SeatInput,
   StatisticsQuery,
   StatisticsRow,
+  StatisticsRoom,
 } from "../types";
 
 export async function getM1User() {
   return (await api.get<M1User>("/m1/me")).data;
+}
+
+export async function listBuildings() {
+  return (await api.get<Building[]>("/m1/buildings")).data;
+}
+
+export async function listStatisticsRooms() {
+  return (await api.get<StatisticsRoom[]>("/m1/admin/statistics/rooms")).data;
 }
 
 export async function listRooms() {

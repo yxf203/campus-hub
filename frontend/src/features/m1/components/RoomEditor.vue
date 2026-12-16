@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import type { OpeningWindow, Room, RoomInput } from "../types";
+import type { Building, OpeningWindow, Room, RoomInput } from "../types";
 
-const props = defineProps<{ room: Room | null; saving: boolean }>();
+const props = defineProps<{
+  room: Room | null;
+  saving: boolean;
+  buildings: Building[];
+}>();
 const emit = defineEmits<{ save: [input: RoomInput] }>();
 const roomCode = ref("");
+const buildingCode = ref("");
+const roomNumber = ref("");
+const seatCount = ref<number | string>("");
 const name = ref("");
 const allowedDepartmentCode = ref("");
 const active = ref(true);
@@ -29,6 +36,9 @@ watch(
   (room) => {
     validation.value = "";
     roomCode.value = room?.roomCode ?? "";
+    buildingCode.value = "";
+    roomNumber.value = "";
+    seatCount.value = "";
     name.value = room?.name ?? "";
     allowedDepartmentCode.value = room?.allowedDepartmentCode ?? "";
     active.value = room?.active ?? true;
@@ -45,9 +55,31 @@ function addWindow() {
 
 function submit() {
   validation.value = "";
-  if (!roomCode.value.trim() || !name.value.trim()) {
-    validation.value = "请填写房间编码和名称。";
+  if (!name.value.trim()) {
+    validation.value = "请填写房间名称。";
     return;
+  }
+  if (!props.room) {
+    if (
+      !props.buildings.some(
+        (building) => building.buildingCode === buildingCode.value,
+      )
+    ) {
+      validation.value = "请选择教学楼。";
+      return;
+    }
+    if (!/^[0-9]+$/.test(roomNumber.value.trim())) {
+      validation.value = "房号必须为数字。";
+      return;
+    }
+    if (
+      !Number.isInteger(Number(seatCount.value)) ||
+      Number(seatCount.value) < 1 ||
+      Number(seatCount.value) > 100000
+    ) {
+      validation.value = "座位数量必须为正整数且不超过 100000。";
+      return;
+    }
   }
   if (
     openingWindows.value.some((window) => window.closesAt <= window.opensAt)
@@ -56,11 +88,16 @@ function submit() {
     return;
   }
   emit("save", {
-    roomCode: roomCode.value.trim(),
+    roomCode: props.room
+      ? roomCode.value.trim()
+      : buildingCode.value + roomNumber.value.trim(),
     name: name.value.trim(),
     active: active.value,
     allowedDepartmentCode: allowedDepartmentCode.value.trim() || null,
     openingWindows: openingWindows.value.map((window) => ({ ...window })),
+    ...(!props.room
+      ? { buildingCode: buildingCode.value, seatCount: Number(seatCount.value) }
+      : {}),
   });
 }
 </script>
@@ -71,7 +108,7 @@ function submit() {
       <h2>{{ room ? "编辑房间" : "新建房间" }}</h2>
       <p class="muted">房间编码创建后不可更改。</p>
     </div>
-    <label class="m1-field">
+    <label v-if="room" class="m1-field">
       <span>房间编码</span>
       <input
         v-model="roomCode"
@@ -81,6 +118,50 @@ function submit() {
         autocomplete="off"
       />
     </label>
+    <template v-else>
+      <label class="m1-field">
+        <span>教学楼</span>
+        <select
+          v-model="buildingCode"
+          required
+          :disabled="saving || !buildings.length"
+        >
+          <option value="">请选择教学楼</option>
+          <option
+            v-for="building in buildings"
+            :key="building.buildingCode"
+            :value="building.buildingCode"
+          >
+            {{ building.buildingName }}（{{ building.buildingCode }}）
+          </option>
+        </select>
+      </label>
+      <label class="m1-field">
+        <span>房号</span>
+        <input
+          v-model="roomNumber"
+          required
+          inputmode="numeric"
+          pattern="[0-9]+"
+          maxlength="59"
+          placeholder="例如 101"
+          :disabled="saving"
+          autocomplete="off"
+        />
+      </label>
+      <label class="m1-field">
+        <span>座位数量</span>
+        <input
+          v-model="seatCount"
+          type="number"
+          required
+          min="1"
+          max="100000"
+          step="1"
+          :disabled="saving"
+        />
+      </label>
+    </template>
     <label class="m1-field">
       <span>房间名称</span>
       <input v-model="name" required maxlength="120" :disabled="saving" />

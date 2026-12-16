@@ -5,6 +5,7 @@ import java.util.Locale;
 
 import edu.campus.reservation.application.CurrentIdentity;
 import edu.campus.reservation.application.M1ApiException;
+import edu.campus.reservation.availability.PendingRiskService;
 import edu.campus.reservation.infrastructure.RoomSeatLockingRepository;
 import edu.campus.reservation.infrastructure.RoomSeatLockingRepository.LockedRoom;
 import edu.campus.reservation.infrastructure.RoomSeatLockingRepository.LockedSeat;
@@ -15,19 +16,26 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class BookingService {
-    public record CreateBookingRequest(String seatCode, OffsetDateTime startsAt, OffsetDateTime endsAt) {}
+    public record CreateBookingRequest(String seatCode, OffsetDateTime startsAt, OffsetDateTime endsAt,
+        String riskConfirmationToken) {
+        public CreateBookingRequest(String seatCode, OffsetDateTime startsAt, OffsetDateTime endsAt) {
+            this(seatCode, startsAt, endsAt, null);
+        }
+    }
 
     private final RoomSeatLockingRepository locking;
     private final BookingRepository bookings;
     private final ReservationPolicy policy;
     private final NotificationOutboxService notifications;
+    private final PendingRiskService risks;
 
     public BookingService(RoomSeatLockingRepository locking, BookingRepository bookings, ReservationPolicy policy,
-        NotificationOutboxService notifications) {
+        NotificationOutboxService notifications, PendingRiskService risks) {
         this.locking = locking;
         this.bookings = bookings;
         this.policy = policy;
         this.notifications = notifications;
+        this.risks = risks;
     }
 
     @Transactional
@@ -64,6 +72,7 @@ public class BookingService {
             java.time.OffsetDateTime.ofInstant(window.endsAt(), java.time.ZoneOffset.UTC))) {
             throw conflict("该座位在所选时段已被预约");
         }
+        risks.verify(identity, roomCode, input.startsAt(), input.endsAt(), input.riskConfirmationToken());
         try {
             BookingRepository.CreatedBooking created = bookings.create(identity, roomCode, seatCode, window);
             notifications.enqueuePreStartReminderIfDue(created, identity);

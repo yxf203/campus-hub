@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { errorMessage } from "../../../shared/api/client";
-import { getM1Statistics } from "../api/admin";
-import type { StatisticsRow } from "../types";
+import {
+  getM1Statistics,
+  listBuildings,
+  listStatisticsRooms,
+} from "../api/admin";
+import type { Building, StatisticsRoom, StatisticsRow } from "../types";
 
 function shanghaiToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -23,10 +27,44 @@ const today = shanghaiToday();
 const from = ref(shiftDate(today, -6));
 const to = ref(today);
 const roomCode = ref("");
+const buildingCode = ref("");
+const buildings = ref<Building[]>([]);
+const rooms = ref<StatisticsRoom[]>([]);
+const selectionError = ref("");
+const loadingSelections = ref(false);
 const rows = ref<StatisticsRow[]>([]);
 const loading = ref(false);
 const loaded = ref(false);
 const error = ref("");
+const filteredRooms = computed(() =>
+  rooms.value.filter(
+    (room) => !buildingCode.value || room.buildingCode === buildingCode.value,
+  ),
+);
+
+watch(buildingCode, () => {
+  roomCode.value = "";
+  rows.value = [];
+  loaded.value = false;
+});
+
+async function loadSelections() {
+  selectionError.value = "";
+  loadingSelections.value = true;
+  try {
+    [buildings.value, rooms.value] = await Promise.all([
+      listBuildings(),
+      listStatisticsRooms(),
+    ]);
+  } catch (cause) {
+    selectionError.value = errorMessage(
+      cause,
+      "楼宇或授权房间列表暂时无法加载。",
+    );
+  } finally {
+    loadingSelections.value = false;
+  }
+}
 
 const rangeError = computed(() => {
   if (!from.value || !to.value) return "请选择开始日期和结束日期。";
@@ -63,6 +101,7 @@ async function loadStatistics() {
     rows.value = await getM1Statistics({
       from: from.value,
       to: to.value,
+      ...(buildingCode.value ? { buildingCode: buildingCode.value } : {}),
       ...(roomCode.value.trim() ? { roomCode: roomCode.value.trim() } : {}),
     });
   } catch (cause) {
@@ -73,7 +112,10 @@ async function loadStatistics() {
   }
 }
 
-onMounted(loadStatistics);
+onMounted(() => {
+  void loadSelections();
+  void loadStatistics();
+});
 </script>
 
 <template>
@@ -81,6 +123,9 @@ onMounted(loadStatistics);
     <div>
       <p class="eyebrow">M1 · ADMINISTRATION</p>
       <h1>预约统计</h1>
+      <RouterLink class="m1-secondary-button" to="/app"
+        >返回校园资源功能</RouterLink
+      >
       <p class="muted">
         按上海日期查看授权房间的座位开放时长、预约使用、签到、取消与爽约情况。
       </p>
@@ -102,19 +147,47 @@ onMounted(loadStatistics);
           <input v-model="to" type="date" required :disabled="loading" />
         </label>
         <label class="m1-field">
-          <span>房间编码（选填）</span>
-          <input
+          <span>教学楼</span>
+          <select
+            v-model="buildingCode"
+            :disabled="loading || loadingSelections || Boolean(selectionError)"
+          >
+            <option value="">全部授权房间</option>
+            <option
+              v-for="building in buildings"
+              :key="building.buildingCode"
+              :value="building.buildingCode"
+            >
+              {{ building.buildingName }}（{{ building.buildingCode }}）
+            </option>
+          </select>
+        </label>
+        <label class="m1-field">
+          <span>房间（选填）</span>
+          <select
             v-model="roomCode"
-            type="text"
-            maxlength="64"
-            autocomplete="off"
-            placeholder="例如 LIB-A"
-            :disabled="loading"
-          />
+            :disabled="loading || loadingSelections || Boolean(selectionError)"
+          >
+            <option value="">全部授权房间</option>
+            <option
+              v-for="room in filteredRooms"
+              :key="room.roomCode"
+              :value="room.roomCode"
+            >
+              {{ room.buildingName ? `${room.buildingName} · ` : ""
+              }}{{ room.roomCode }}
+            </option>
+          </select>
         </label>
       </div>
       <p class="muted">
-        默认显示最近 7 天；留空房间编码可查看你有权限访问的全部房间。
+        默认显示最近 7 天；选择全部授权房间可包含尚未归楼的历史房间。
+      </p>
+      <p v-if="selectionError" class="form-error" role="alert">
+        {{ selectionError }}
+        <button type="button" class="m1-text-button" @click="loadSelections">
+          重试
+        </button>
       </p>
       <p v-if="rangeError" class="form-error" role="alert">
         {{ rangeError }}
@@ -151,6 +224,7 @@ onMounted(loadStatistics);
           <thead>
             <tr>
               <th scope="col">日期</th>
+              <th scope="col">教学楼</th>
               <th scope="col">房间</th>
               <th scope="col">开放座位小时</th>
               <th scope="col">预约座位小时</th>
@@ -163,10 +237,17 @@ onMounted(loadStatistics);
           <tbody>
             <tr v-for="row in rows" :key="`${row.date}-${row.roomCode}`">
               <td>{{ row.date }}</td>
+              <td>{{ row.buildingName || "未归楼" }}</td>
               <td>{{ row.roomCode }}</td>
               <td>{{ formatHours(row.openSeatHours) }}</td>
               <td>{{ formatHours(row.reservedSeatHours) }}</td>
-              <td>{{ formatRate(row.utilization) }}</td>
+              <td>
+                {{
+                  row.openSeatHours === 0
+                    ? "无开放座位小时"
+                    : formatRate(row.utilization)
+                }}
+              </td>
               <td>{{ formatRate(row.checkInRate) }}</td>
               <td>{{ row.cancellations }}</td>
               <td>{{ row.noShows }}</td>
@@ -190,7 +271,7 @@ onMounted(loadStatistics);
 
 .m1-statistics-filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
 

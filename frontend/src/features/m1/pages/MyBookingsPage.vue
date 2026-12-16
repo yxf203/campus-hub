@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { errorMessage } from "../../../shared/api/client";
 import { cancelBooking, getMyBookings } from "../api/booking";
+import { listFaultAdvisories, type FaultAdvisory } from "../api/hourly";
 import BookingCard from "../components/BookingCard.vue";
 import { useM1Access } from "../store";
 import { cancellationNotice } from "../cancellationNotice";
@@ -15,12 +16,22 @@ const loading = ref(false);
 const busyId = ref<string | null>(null);
 const error = ref("");
 const success = ref("");
+const faults = ref<FaultAdvisory[]>([]);
+const faultUnavailable = ref(false);
 
 async function load() {
   loading.value = true;
   error.value = "";
   try {
     bookings.value = await getMyBookings(false);
+    try {
+      faults.value = await listFaultAdvisories(
+        bookings.value.map((item) => item.roomCode),
+      );
+      faultUnavailable.value = false;
+    } catch {
+      faultUnavailable.value = true;
+    }
   } catch (cause) {
     error.value = errorMessage(cause, "预约信息暂时无法加载。");
   } finally {
@@ -58,6 +69,9 @@ onMounted(load);
 <template>
   <section>
     <p class="eyebrow">M1 · MY BOOKINGS</p>
+    <RouterLink to="/app" class="m1-text-button m1-button-link"
+      >返回校园资源功能</RouterLink
+    >
     <div class="m1-page-heading">
       <div>
         <h1>我的预约</h1>
@@ -72,6 +86,9 @@ onMounted(load);
     </div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="success" class="m1-success" role="status">{{ success }}</p>
+    <p v-if="faultUnavailable" class="muted">
+      当前房间的报修信息暂时无法查询。
+    </p>
     <p v-if="loading" class="muted" role="status">正在加载预约…</p>
     <div v-else-if="bookings.length" class="m1-booking-list">
       <BookingCard
@@ -79,6 +96,11 @@ onMounted(load);
         :key="booking.id"
         :booking="booking"
         :busy="busyId === booking.id"
+        :faults="
+          faults
+            .filter((fault) => fault.roomCode === booking.roomCode)
+            .map((fault) => fault.faultSummary)
+        "
         :can-cancel="
           m1.user?.permissions.includes('m1:booking:self:cancel') ?? false
         "

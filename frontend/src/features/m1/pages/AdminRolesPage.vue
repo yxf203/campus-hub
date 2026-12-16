@@ -98,6 +98,9 @@ async function assign() {
   <section :aria-busy="loading">
     <p class="eyebrow">M1 · ACCESS CONTROL</p>
     <h1>M1 角色与范围</h1>
+    <RouterLink to="/app" class="m1-text-button m1-button-link"
+      >返回校园资源功能</RouterLink
+    >
     <p class="muted">
       角色只能组合固定权限；房间范围按用户保存，不会连带扩大同角色其他人的权限。
     </p>

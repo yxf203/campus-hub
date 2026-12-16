@@ -5,6 +5,7 @@ import SearchSeatsPage from "./pages/SearchSeatsPage.vue";
 import MyBookingsPage from "./pages/MyBookingsPage.vue";
 import BookingHistoryPage from "./pages/BookingHistoryPage.vue";
 import CheckInPage from "./pages/CheckInPage.vue";
+import BookingDetailPage from "./pages/BookingDetailPage.vue";
 import StatisticsPage from "./pages/StatisticsPage.vue";
 
 export const m1Routes: RouteRecordRaw[] = [
@@ -34,6 +35,12 @@ export const m1Routes: RouteRecordRaw[] = [
       m1Permissions: ["m1:booking:self:read", "m1:booking:self:check-in"],
       title: "预约签到",
     },
+  },
+  {
+    path: "m1/bookings/:bookingId",
+    name: "m1-booking-detail",
+    component: BookingDetailPage,
+    meta: { m1Permission: "m1:booking:self:read", title: "预约详情" },
   },
   {
     path: "m1/admin/rooms",

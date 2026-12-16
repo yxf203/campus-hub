@@ -35,7 +35,10 @@ public class M1SecurityConfiguration {
                 .requestMatchers("/api/v1/m1/internal/**").hasAuthority("M1_INTERNAL")
                 .requestMatchers(HttpMethod.GET, "/api/v1/m1/me", "/api/v1/m1/csrf").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/m1/rooms", "/api/v1/m1/seats").authenticated()
-                .requestMatchers(HttpMethod.GET, "/api/v1/m1/rooms/*/daily-code", "/api/v1/m1/bookings/mine").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/m1/buildings").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/m1/availability/hourly", "/api/v1/m1/availability/seats",
+                    "/api/v1/m1/availability/risk-day", "/api/v1/m1/availability/risk-window").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/m1/rooms/*/daily-code", "/api/v1/m1/bookings/mine", "/api/v1/m1/bookings/*").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/m1/bookings").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/m1/bookings/*/cancel", "/api/v1/m1/bookings/*/check-in").authenticated()
                 .requestMatchers("/api/v1/m1/admin/**").authenticated()

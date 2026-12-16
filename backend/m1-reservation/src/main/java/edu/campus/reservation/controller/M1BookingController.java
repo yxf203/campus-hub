@@ -51,6 +51,13 @@ public class M1BookingController {
         return lifecycle.mine(identity, history);
     }
 
+    @GetMapping("/{bookingId}")
+    public BookingView detail(Authentication authentication, @PathVariable UUID bookingId) {
+        CurrentIdentity identity = currentIdentity(authentication);
+        authorization.requirePermission(identity, "m1:booking:self:read");
+        return lifecycle.detail(identity, bookingId);
+    }
+
     @PostMapping("/{bookingId}/cancel")
     public BookingView cancel(Authentication authentication, @PathVariable UUID bookingId) {
         CurrentIdentity identity = currentIdentity(authentication);

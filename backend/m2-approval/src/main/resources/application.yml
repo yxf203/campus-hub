@@ -31,3 +31,6 @@ app:
   login-window-seconds: ${LOGIN_WINDOW_SECONDS:60}
   audit-retention-days: 7
   revision: ${APP_REVISION:local-dev}
+m2:
+  risk-lookup:
+    token: ${M2_M1_RISK_TOKEN:}
