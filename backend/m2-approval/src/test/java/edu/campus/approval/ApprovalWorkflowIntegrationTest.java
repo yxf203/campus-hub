@@ -22,10 +22,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import static org.junit.jupiter.api.Assertions.*;
 
+// A cached context would keep polling approval jobs in the next class's test database.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(classes=edu.campus.identity.IdentityApplication.class,webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"m2.approval.poll-ms=3600000","m2.notifications.poll-ms=3600000","notifications.delivery-poll-ms=3600000"})
 @AutoConfigureMockMvc
 class ApprovalWorkflowIntegrationTest {
@@ -317,7 +320,11 @@ class ApprovalWorkflowIntegrationTest {
     @Test void confirmingAndApprovedCannotWithdraw() {
         first();workflow.decide(principal("wf_c"),task(2),decision("APPROVED","",UUID.randomUUID()));
         assertWithdrawalDenied();assertEquals("CONFIRMING",state());
-        workflow.synchronizeResource();assertEquals("APPROVED",state());
+        assertEquals("PENDING",ownApplication(app).get("resource_state"));
+        assertEquals(0,occupancyCalls.get());
+        workflow.synchronizeResource();
+        assertEquals(1,occupancyCalls.get());
+        assertEquals("APPROVED",state());
         assertWithdrawalDenied();assertEquals("APPROVED",state());
         assertEquals("CONFIRMED",ownApplication(app).get("resource_state"));
     }
