@@ -7,7 +7,7 @@ export const m3Routes: RouteRecordRaw[] = [
     component: () => import("./pages/MaintenancePage.vue"),
     meta: {
       requiresAuth: true,
-      permission: "workspace:read",
+      permission: "m3:access",
       title: "物业报修",
     },
   },
@@ -17,7 +17,7 @@ export const m3Routes: RouteRecordRaw[] = [
     component: () => import("./pages/MaintenancePage.vue"),
     meta: {
       requiresAuth: true,
-      permission: "workspace:read",
+      permission: "m3:access",
       title: "物业报修",
     },
   },

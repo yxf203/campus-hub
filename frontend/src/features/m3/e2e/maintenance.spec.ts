@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("workspace access alone grants no maintenance access", async ({
+  page,
+}) => {
+  const password = process.env.M3_E2E_PASSWORD;
+  if (!password) throw new Error("Start M3BrowserFixture first");
+  await page.goto("/app");
+  await page.getByLabel("账号", { exact: true }).fill("rooms-only");
+  await page.getByLabel("密码", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "登录工作区" }).click();
+  await expect(page.getByRole("heading", { name: "工作区" })).toBeVisible();
+  await expect(page.locator('a[href="/app/m3"]')).toHaveCount(0);
+  for (const path of ["/app/m3", "/app/m3/orders/1"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/403$/);
+  }
+  for (const path of ["me", "todos/summary", "work-orders"]) {
+    expect((await page.request.get("/api/v1/m3/" + path)).status()).toBe(403);
+  }
+});
+
 for (const mode of ["internal", "external"] as const) {
   test(`real M3 ${mode} report, dispatch and repair`, async ({ page }) => {
     const password = process.env.M3_E2E_PASSWORD;

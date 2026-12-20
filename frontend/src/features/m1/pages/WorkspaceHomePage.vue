@@ -68,7 +68,7 @@ onMounted(async () => {
           ><span class="muted">查看教室申请与审批历史 →</span>
         </RouterLink>
         <RouterLink
-          v-if="identity.user?.permissions.includes('workspace:read')"
+          v-if="identity.user?.permissions.includes('m3:access')"
           to="/app/m3"
           class="workspace-link"
         >
@@ -108,7 +108,7 @@ onMounted(async () => {
             !m1.user?.permissions.length &&
             !identity.user?.permissions.includes('m2:approval:read') &&
             !m2.permissions.includes('m2:classroom:read') &&
-            !identity.user?.permissions.includes('workspace:read')
+            !identity.user?.permissions.includes('m3:access')
           "
           class="muted"
         >

@@ -132,6 +132,20 @@ class M3IntegrationTest {
         assertEquals(503, get("/work-orders", "student").statusCode());
         assertEquals(0L, count("m3_work_order"));
     }
+    @Test void maintenanceRequiresBothPermissionsEvenWithStaffScope() throws Exception {
+        TestDatabase.ADMIN.update("INSERT INTO m3_staff_scope VALUES ('rooms-only','MANAGER',?)", room);
+        for (String user : List.of("rooms-only", "missing-workspace")) {
+            for (String path : List.of("/me", "/work-orders", "/todos/summary", "/csrf")) {
+                assertEquals(403, get(path, user).statusCode());
+            }
+            assertEquals(403, raw("POST", "/work-orders", "SESSION=" + user, reportBody(),
+                "denied", token("student"), ORIGIN).statusCode());
+        }
+        assertEquals(0L, count("m3_work_order"));
+        assertEquals(0L, count("m3_work_order_event"));
+        assertEquals(200, get("/me", "student").statusCode());
+    }
+
     @Test void csrfIsSessionBoundAndOriginChecked() throws Exception {
         String token = token("student");
         assertEquals(403, raw("POST", "/work-orders", "SESSION=student", reportBody(), "key", token, "https://evil.example").statusCode());
@@ -825,7 +839,12 @@ class M3IntegrationTest {
                 String user = cookie == null ? "" : cookie.substring("SESSION=".length());
                 long id = switch (user) { case "student" -> 1; case "dispatcher" -> 2; case "tech" -> 3; case "manager" -> 5; default -> 4; };
                 var body = Map.of("id", id, "username", user, "displayName", "合成身份", "departmentCode", user.equals("other-dept") ? "OTHER" : "CS",
-                    "permissions", user.equals("no-permission") ? List.of() : List.of("workspace:read"));
+                    "permissions", switch (user) {
+                        case "no-permission" -> List.of();
+                        case "rooms-only" -> List.of("workspace:read");
+                        case "missing-workspace" -> List.of("m3:access");
+                        default -> List.of("workspace:read", "m3:access");
+                    });
                 byte[] bytes = JSON.writeValueAsBytes(body); exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(identityStatus.get(), bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
             }); server.start(); return server;
