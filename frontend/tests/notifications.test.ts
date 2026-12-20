@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   identity: {
-    user: { id: 1, permissions: ["m2:approval:read"] } as {
+    user: { id: 1, permissions: ["m2:approval:read", "m3:access"] } as {
       id: number;
       permissions: string[];
     } | null,
@@ -17,7 +17,10 @@ import { useNotifications } from "../src/features/notifications/store";
 beforeEach(() => {
   setActivePinia(createPinia());
   mocks.get.mockReset();
-  mocks.identity.user = { id: 1, permissions: ["m2:approval:read"] };
+  mocks.identity.user = {
+    id: 1,
+    permissions: ["m2:approval:read", "m3:access"],
+  };
 });
 describe("notification attention and account isolation", () => {
   it("keeps attention after all notices read until current tasks complete", async () => {
@@ -102,8 +105,23 @@ describe("notification attention and account isolation", () => {
     await store.refresh();
     expect(mocks.get).toHaveBeenCalledTimes(3);
   });
+  it("skips both task APIs for a room operator and clears the last counts", async () => {
+    const store = useNotifications();
+    store.pendingCount = 2;
+    store.m3TodoCount = 3;
+    mocks.identity.user = { id: 3, permissions: ["workspace:read"] };
+    mocks.get.mockResolvedValue({ data: { unreadCount: 0 } });
+    await store.refresh();
+    expect(mocks.get.mock.calls).toEqual([["/notifications/summary"]]);
+    expect(store.pendingCount).toBe(0);
+    expect(store.m3TodoCount).toBe(0);
+    expect(store.hasAttention).toBe(false);
+  });
   it("does not request approval tasks for a user without approval permission", async () => {
-    mocks.identity.user = { id: 2, permissions: ["workspace:read"] };
+    mocks.identity.user = {
+      id: 2,
+      permissions: ["workspace:read", "m3:access"],
+    };
     mocks.get.mockImplementation((url: string) =>
       Promise.resolve({
         data:

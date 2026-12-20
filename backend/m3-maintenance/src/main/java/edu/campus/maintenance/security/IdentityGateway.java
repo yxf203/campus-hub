@@ -34,9 +34,12 @@ public class IdentityGateway {
                 || !body.path("username").isTextual() || body.path("username").asText().isBlank()
                 || body.path("username").asText().length() > 64 || !body.path("displayName").isTextual()
                 || !body.path("permissions").isArray()) throw unavailable();
-            boolean allowed = false;
-            for (var p : body.path("permissions")) if ("workspace:read".equals(p.asText())) allowed = true;
-            if (!allowed) throw ApiException.forbidden();
+            boolean workspace = false, maintenance = false;
+            for (var p : body.path("permissions")) {
+                if ("workspace:read".equals(p.asText())) workspace = true;
+                if ("m3:access".equals(p.asText())) maintenance = true;
+            }
+            if (!workspace || !maintenance) throw ApiException.forbidden();
             return new Actor(body.path("id").asLong(), body.path("username").asText(),
                 body.path("displayName").asText(), body.path("departmentCode").isTextual() ? body.path("departmentCode").asText() : null);
         } catch (InterruptedException e) {

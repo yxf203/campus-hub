@@ -1,0 +1,23 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>edu.campus</groupId>
+    <artifactId>campus-backend</artifactId>
+    <version>0.1.0</version>
+    <relativePath>../../backend/pom.xml</relativePath>
+  </parent>
+  <artifactId>ecs-migration-runtime</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>org.flywaydb</groupId><artifactId>flyway-core</artifactId>
+      <version>${flyway.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId>
+      <version>${flyway.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId><artifactId>postgresql</artifactId>
+    </dependency>
+  </dependencies>
+</project>

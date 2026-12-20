@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="data:,">
+  <title>云端部署状态 · 校园资源服务平台</title>
+  <link rel="stylesheet" href="/proof.css">
+  <script defer src="/proof.js"></script>
+</head>
+<body>
+<header><div class="wrap bar"><div class="brand"><b>C</b>校园资源服务平台</div><span class="host">华为云 ECS <i> / </i><code id="ip"></code></span></div></header>
+<main class="wrap">
+  <section class="intro">
+    <div><div class="eyebrow">CAMPUS HUB　 /　 DEPLOYMENT</div><h1>云端部署状态</h1></div>
+    <div class="refresh"><span id="stamp">正在读取云端记录…</span><button id="reload" type="button">刷新</button></div>
+  </section>
+  <div id="warning" role="status" hidden></div>
+  <section class="summary">
+    <article class="release">
+      <div class="headline"><h2>当前版本</h2><span id="source" class="tag">读取中</span></div>
+      <div id="build">—</div>
+      <div class="caption" id="note"></div>
+      <dl><dt>应用版本</dt><dd id="version">—</dd><dt>发布记录时间</dt><dd id="released">—</dd></dl>
+      <details><summary>完整构建标识与发布包摘要</summary><code id="full"></code><code id="digest"></code></details>
+    </article>
+    <article class="services">
+      <div class="headline"><h2>服务检查</h2><span id="total" class="tag">读取中</span></div>
+      <ul id="checks"></ul>
+    </article>
+  </section>
+  <article class="migration">
+    <div class="headline"><h2>数据库迁移 <span id="latest"></span></h2><span id="rows"></span></div>
+    <p>Flyway 执行历史 · 按执行顺序从新到旧排列</p>
+    <div class="scroll"><table><thead><tr><th>版本</th><th>迁移说明</th><th>执行时间（北京时间）</th><th>结果</th></tr></thead><tbody id="history"></tbody></table></div>
+    <button type="button" id="more" hidden>展开全部记录</button>
+  </article>
+  <footer>只读演示页 · 约每 20 秒更新一次 · <a href="/status.json">查看原始数据 ↗</a></footer>
+</main>
+</body></html>

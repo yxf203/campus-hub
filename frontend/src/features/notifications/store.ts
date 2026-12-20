@@ -36,7 +36,9 @@ export const useNotifications = defineStore("notifications", () => {
         : Promise.resolve(null),
       // M3 work still waiting for this user. A missing M3 service must not break the bell, so its
       // failure keeps the last known count instead of reporting zero or raising the global error.
-      api.get<{ todoCount: number }>("/m3/todos/summary"),
+      identity.user.permissions.includes("m3:access")
+        ? api.get<{ todoCount: number }>("/m3/todos/summary")
+        : Promise.resolve(null),
     ]);
     if (request !== generation) return;
     const [notices, tasks, repairs] = results;
@@ -45,7 +47,7 @@ export const useNotifications = defineStore("notifications", () => {
     if (tasks.status === "fulfilled")
       pendingCount.value = tasks.value?.data.pendingCount ?? 0;
     if (repairs.status === "fulfilled")
-      m3TodoCount.value = repairs.value.data.todoCount;
+      m3TodoCount.value = repairs.value?.data.todoCount ?? 0;
     error.value =
       notices.status === "rejected" || tasks.status === "rejected"
         ? "通知或待办状态暂不可用，请稍后重试。"
