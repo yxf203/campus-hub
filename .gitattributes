@@ -1,0 +1,3 @@
+deploy/ecs/* text eol=lf
+deploy/ecs/proof/* text eol=lf
+.github/workflows/ci.yml text eol=lf

@@ -71,6 +71,15 @@ jobs:
         run: |
           npm run build
           npm run build -- --config vite.m3.config.ts
+      - name: Save the integrated SPA for packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-web
+          path: |
+            frontend/dist/
+            !frontend/dist/m3/
+          if-no-files-found: error
+          retention-days: 7
       - name: Check the CI browser setup
         working-directory: .
         run: |
@@ -251,10 +260,47 @@ jobs:
             .local/m3/browser-fixture.log
             .local/m3/browser-vite.log
 
+  ecs_package:
+    name: ECS / package and database upgrade
+    needs: [database, frontend, backend, m3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services: *database-service
+    env: *test-env
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - *java
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: service-*
+          merge-multiple: true
+          path: backend
+      - uses: actions/download-artifact@v4
+        with: { name: campus-web, path: frontend/dist }
+      - name: Test the deploy rules and package the verified artifacts
+        run: |
+          for script in deploy/ecs/*.sh; do bash -n "$script"; done
+          python3 -B -m unittest discover -s deploy/ecs -v
+          mvn -B -ntp -f deploy/ecs/pom.xml dependency:copy-dependencies -DoutputDirectory=target/lib
+          javac -cp 'deploy/ecs/target/lib/*' -d deploy/ecs/target deploy/ecs/Migrate.java
+          python3 -B deploy/ecs/package.py "$GITHUB_SHA"
+      - name: Exercise the exact migration bundle twice on a temporary database
+        run: bash deploy/ecs/verify.sh
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: campus-ecs-${{ github.sha }}
+          path: campus.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
   result:
     name: CI result
     if: always()
-    needs: [database, frontend, backend, m3, integration, browser]
+    needs: [database, frontend, backend, m3, integration, browser, ecs_package]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -271,3 +317,45 @@ jobs:
                   print(f"- {job} = {outcome['result']}", file=summary)
           if not results or any(job["result"] != "success" for job in results.values()):
               sys.exit("One or more required CI jobs did not pass.")
+
+  deploy_ecs:
+    name: CD / SSH to Huawei ECS
+    needs: result
+    if: >-
+      needs.result.result == 'success' && github.repository == 'yxf203/campus-hub' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.ECS_DEPLOY_ENABLED == 'true'
+    environment: campus-ecs
+    concurrency:
+      group: campus-ecs
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/ecs
+      - uses: actions/download-artifact@v4
+        with:
+          name: campus-ecs-${{ github.sha }}
+      - name: Prepare the private route
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wireguard-tools
+      - name: Reject outdated builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$latest" == "$GITHUB_SHA" ]] || { echo 'main has advanced, refusing deployment'; exit 1; }
+      - name: Transfer, back up, migrate, activate and verify
+        env:
+          ECS_IP: ${{ secrets.ECS_IP }}
+          ECS_WG_PUBLIC_KEY: ${{ secrets.ECS_WG_PUBLIC_KEY }}
+          ECS_WG_PRIVATE_KEY: ${{ secrets.ECS_WG_PRIVATE_KEY }}
+          ECS_KNOWN_HOSTS: ${{ secrets.ECS_KNOWN_HOSTS }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: bash deploy/ecs/send.sh

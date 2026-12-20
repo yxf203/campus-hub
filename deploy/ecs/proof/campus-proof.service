@@ -1,0 +1,21 @@
+[Unit]
+Description=Read-only Campus deployment snapshot
+After=nginx.service postgresql@18-main.service
+
+[Service]
+Type=oneshot
+User=campus_status
+Group=campus_status
+ExecStart=/usr/bin/python3 -I -B /opt/campus/snapshot.py
+StateDirectory=campus-proof
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+TimeoutStartSec=18s

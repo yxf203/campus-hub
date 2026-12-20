@@ -1,0 +1,24 @@
+[Unit]
+Description=Campus %i
+After=network.target postgresql@18-main.service
+Requires=postgresql@18-main.service
+ConditionPathExists=/srv/campus/current/%i.jar
+
+[Service]
+User=campus-%i
+Group=campus-%i
+WorkingDirectory=/srv/campus/current
+EnvironmentFile=/etc/campus/%i.env
+EnvironmentFile=/srv/campus/current/revision.env
+ExecStart=/usr/bin/java -Xms64m -Xmx320m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai -jar %i.jar
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
