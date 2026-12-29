@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from "vue-router";
+import CreateRoomPage from "./pages/CreateRoomPage.vue";
 import AdminRoomsPage from "./pages/AdminRoomsPage.vue";
 import AdminRolesPage from "./pages/AdminRolesPage.vue";
 import SearchSeatsPage from "./pages/SearchSeatsPage.vue";
@@ -41,6 +42,12 @@ export const m1Routes: RouteRecordRaw[] = [
     name: "m1-booking-detail",
     component: BookingDetailPage,
     meta: { m1Permission: "m1:booking:self:read", title: "预约详情" },
+  },
+  {
+    path: "m1/admin/rooms/new",
+    name: "m1-create-room",
+    component: CreateRoomPage,
+    meta: { m1Permission: "m1:rooms:create", title: "新建房间" },
   },
   {
     path: "m1/admin/rooms",

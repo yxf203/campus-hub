@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function mockSession(page: Page) {
+async function mockSession(page: Page, creator = false) {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const user = {
@@ -17,6 +17,10 @@ async function mockSession(page: Page) {
       ],
       roomScopes: [],
     };
+    if (creator) {
+      user.roles = ["M1_ROOM_CREATOR"];
+      user.permissions = ["workspace:read", "m1:rooms:create"];
+    }
     let data: unknown = [];
     if (url.pathname.endsWith("/auth/me") || url.pathname.endsWith("/m1/me"))
       data = user;
@@ -134,4 +138,33 @@ test("statistics building selection limits rooms and clears the previous room", 
   await expect(page.getByRole("table")).toContainText("JB101");
   expect(queries.at(-1)?.get("buildingCode")).toBe("JB");
   expect(queries.at(-1)?.get("roomCode")).toBe("JB101");
+});
+
+test("creator only sees the new-room form and cannot open maintenance", async ({
+  page,
+}) => {
+  await mockSession(page, true);
+  const methods: string[] = [];
+  await page.route("**/api/v1/m1/admin/rooms", async (route) => {
+    const req = route.request();
+    methods.push(req.method());
+    await route.fulfill({ status: 201, json: req.postDataJSON() });
+  });
+  await page.goto("/app");
+  const menu = page.getByRole("navigation", { name: "校园资源功能" });
+  await expect(menu.getByRole("link")).toHaveCount(1);
+  await menu.getByRole("link", { name: /新建房间/ }).click();
+  await page
+    .getByRole("combobox", { name: "教学楼", exact: true })
+    .selectOption("JB");
+  const number = page.getByLabel("房号", { exact: true });
+  await number.fill("203");
+  await page.getByLabel("房间名称").fill("智华楼 203");
+  await page.getByLabel("座位数量").fill("20");
+  await page.getByRole("button", { name: "保存房间" }).click();
+  await expect(page.getByText("已新建 JB203，共 20 个座位。")).toBeVisible();
+  await expect(number).toBeEmpty();
+  await page.goto("/app/m1/admin/rooms");
+  await expect(page).toHaveURL(/\/403$/);
+  expect(methods).toEqual(["POST"]);
 });

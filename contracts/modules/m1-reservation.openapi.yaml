@@ -54,7 +54,7 @@ paths:
       tags: [availability]
       summary: 列出单校区楼宇字典
       description: |
-        需要有效会话，且具备 m1:availability:read、m1:rooms:manage 或 m1:statistics:read 任一权限；
+        需要有效会话，且具备 m1:availability:read、m1:rooms:create、m1:rooms:manage 或 m1:statistics:read 任一权限；
         按 buildingCode 升序返回 V017 的 campus_building 记录。
       security: [{ CampusSession: [] }]
       responses:
@@ -364,9 +364,11 @@ paths:
       tags: [administration]
       summary: 新建房间、开放时段和座位
       description: |
+        要求 m1:rooms:create 或具备 m1:rooms:manage 的 M1_ADMIN。仅全局管理员可分配含建房权限的角色。
+        单独的建房权限必须提供楼宇和初始座位数，不授予列表、修改或维护新房间的权限。
         新客户端同时提供 buildingCode 和 seatCount，roomCode 是所选楼宇代码加数字房号（保留前导零）。
         一个事务中创建房间、开放时段及 N 个启用座位，初始插座为 NONE，座位号为完整房号加 -01、-02 等。
-        重复房间编号返回 409，不会增加座位。旧客户端省略两个字段时保留原有只建房间的行为。
+        重复房间编号返回 409，不会增加座位。全局管理员的旧客户端省略两个字段时保留原有只建房间的行为。
       security: [{ CampusSession: [] }]
       parameters:
         - { $ref: '#/components/parameters/M1Csrf' }
@@ -822,6 +824,7 @@ components:
         - m1:booking:self:read
         - m1:booking:self:cancel
         - m1:booking:self:check-in
+        - m1:rooms:create
         - m1:rooms:manage
         - m1:seats:manage
         - m1:statistics:read

@@ -15,11 +15,12 @@ test("protected route, wrong password, login, reload, logout and history", async
   await page.getByRole("button", { name: /登录工作区/ }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(
-    page.getByRole("heading", { name: "工作区", exact: true }),
+    page.getByRole("heading", { name: "资源功能区", exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("WORKSPACE", { exact: true })).toHaveCount(0);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "工作区", exact: true }),
+    page.getByRole("heading", { name: "资源功能区", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page).toHaveURL(/\/login$/);

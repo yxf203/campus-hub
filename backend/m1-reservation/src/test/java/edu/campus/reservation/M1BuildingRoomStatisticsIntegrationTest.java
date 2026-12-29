@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -254,6 +255,40 @@ class M1BuildingRoomStatisticsIntegrationTest {
             .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/m1/admin/statistics/rooms").cookie(new Cookie("SESSION", "student-session")))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void creatorCanOnlyInitializeNewRoomsAndCannotEditEvenTheirOwnRoom() throws Exception {
+        String code = numericRoom("JA");
+        String body = roomBody(code, ",\"buildingCode\":\"JA\",\"seatCount\":2");
+        String rooms = "/api/v1/m1/admin/rooms";
+        Cookie session = new Cookie("SESSION", "manager-session");
+        mvc.perform(asManager(post(rooms), body)).andExpect(status().isForbidden());
+        db.update("DELETE FROM m1_user_role WHERE username_normalized = ?", manager);
+        db.update("INSERT INTO m1_user_role(username_normalized, user_id, display_name, role_id) "
+            + "SELECT ?, 42, ?, role_id FROM m1_role WHERE role_code = 'M1_ROOM_CREATOR'", manager, manager);
+        mvc.perform(get("/api/v1/m1/buildings").cookie(session)).andExpect(status().isOk());
+        mvc.perform(asManager(post(rooms), roomBody(code, ""))).andExpect(status().isBadRequest());
+        mvc.perform(asManager(post(rooms), body)).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.roomCode").value(code));
+        mvc.perform(asManager(post(rooms), body)).andExpect(status().isConflict());
+        assertEquals(List.of(code + "-01", code + "-02"), db.queryForList(
+            "SELECT seat_code FROM m1_seat WHERE room_code = ? ORDER BY seat_code", String.class, code));
+        for (String path : List.of("rooms", "seats", "settings", "roles", "role-assignments", "statistics/rooms")) {
+            mvc.perform(get("/api/v1/m1/admin/" + path).cookie(session)).andExpect(status().isForbidden());
+        }
+        mvc.perform(asManager(patch(rooms + "/" + code), roomBody(code, "").replace("Test", "Edit")))
+            .andExpect(status().isForbidden());
+        assertEquals("Test", db.queryForObject("SELECT name FROM m1_room WHERE room_code = ?", String.class, code));
+        db.update("DELETE FROM m1_user_role WHERE username_normalized = ?", manager);
+        mvc.perform(asManager(post(rooms), body)).andExpect(status().isForbidden());
+    }
+
+    private MockHttpServletRequestBuilder asManager(MockHttpServletRequestBuilder request, String body) {
+        return request.cookie(new Cookie("SESSION", "manager-session"))
+            .header("Origin", "http://127.0.0.1:5173")
+            .header("X-M1-CSRF", csrf.issue("manager-session").token())
+            .contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private MockHttpServletRequestBuilder adminPost(String body) {

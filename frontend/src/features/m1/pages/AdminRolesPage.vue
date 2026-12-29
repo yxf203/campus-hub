@@ -32,7 +32,10 @@ const isGlobalAdmin = computed(
 );
 const assignableRoles = computed(() =>
   catalog.value.roles.filter(
-    (role) => isGlobalAdmin.value || role.code !== "M1_ADMIN",
+    (role) =>
+      isGlobalAdmin.value ||
+      (role.code !== "M1_ADMIN" &&
+        !role.permissions.includes("m1:rooms:create")),
   ),
 );
 

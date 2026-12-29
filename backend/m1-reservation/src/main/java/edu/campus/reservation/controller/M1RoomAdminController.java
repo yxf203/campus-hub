@@ -40,7 +40,7 @@ public class M1RoomAdminController {
     @PostMapping
     public ResponseEntity<RoomView> create(Authentication authentication, @RequestBody RoomInput input) {
         CurrentIdentity current = (CurrentIdentity) authentication.getPrincipal();
-        authorization.requireGlobalPermission(current, "m1:rooms:manage");
+        authorization.requireRoomCreation(current, input.seatCount() != null);
         RoomView created = rooms.create(input);
         return ResponseEntity.created(URI.create("/api/v1/m1/admin/rooms/" + created.roomCode())).body(created);
     }

@@ -21,8 +21,7 @@ onMounted(async () => {
 
 <template>
   <section>
-    <p class="eyebrow">WORKSPACE</p>
-    <h1>工作区</h1>
+    <h1>资源功能区</h1>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <section class="empty-workspace">
       <p class="muted">从这里进入你有权限使用的校园资源功能。</p>
@@ -76,6 +75,14 @@ onMounted(async () => {
           <span class="muted"
             >提交设施故障，查看派单、维修进度与验收结果 →</span
           >
+        </RouterLink>
+        <RouterLink
+          v-if="m1.user?.permissions.includes('m1:rooms:create')"
+          to="/app/m1/admin/rooms/new"
+          class="workspace-link"
+        >
+          <span>新建房间</span>
+          <span class="muted">登记教室、开放时段和初始座位 →</span>
         </RouterLink>
         <RouterLink
           v-if="m1.user?.permissions.includes('m1:rooms:manage')"

@@ -87,7 +87,7 @@ class M1DatabaseSchemaIntegrationTest {
             .stream().collect(Collectors.toSet());
         assertEquals(Set.of(
             "m1:availability:read", "m1:booking:create", "m1:booking:self:read",
-            "m1:booking:self:cancel", "m1:booking:self:check-in", "m1:rooms:manage",
+            "m1:booking:self:cancel", "m1:booking:self:check-in", "m1:rooms:create", "m1:rooms:manage",
             "m1:seats:manage", "m1:statistics:read",
             "m1:roles:manage", "m1:checkin-code:read"), permissionCodes);
     }

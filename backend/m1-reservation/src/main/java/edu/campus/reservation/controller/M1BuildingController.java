@@ -26,7 +26,7 @@ public class M1BuildingController {
     @GetMapping
     public List<Building> list(Authentication authentication) {
         authorization.requireAnyPermission((CurrentIdentity) authentication.getPrincipal(),
-            "m1:availability:read", "m1:rooms:manage", "m1:statistics:read");
+            "m1:availability:read", "m1:rooms:create", "m1:rooms:manage", "m1:statistics:read");
         return db.query("SELECT building_code, building_name FROM campus_building ORDER BY building_code",
             (rs, row) -> new Building(rs.getString("building_code"), rs.getString("building_name")));
     }

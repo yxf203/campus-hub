@@ -14,6 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class RoleAdminService {
     private static final Pattern ROLE_CODE = Pattern.compile("^[A-Z][A-Z0-9_]{1,31}$");
 
+    // New rooms have no prior scope. Only a global administrator may delegate
+    // creation, including via a custom role containing the same permission.
+    private static final String GLOBAL_ROLE_SQL = """
+        r.role_code = 'M1_ADMIN' OR EXISTS (
+            SELECT 1 FROM m1_role_permission rp
+            WHERE rp.role_id = r.role_id AND rp.permission_code = 'm1:rooms:create'
+        )
+        """;
+
     public record RoleView(String code, String name, List<String> permissions) {}
     public record RoleCatalog(List<String> permissions, List<RoleView> roles) {}
     public record RoleInput(String code, String name, List<String> permissions) {}
@@ -78,10 +87,10 @@ public class RoleAdminService {
                 HAVING bool_and(s.room_code IN (%s))
                   AND NOT EXISTS (
                     SELECT 1 FROM m1_user_role ur JOIN m1_role r ON r.role_id = ur.role_id
-                    WHERE ur.username_normalized = s.username_normalized AND r.role_code = 'M1_ADMIN'
+                    WHERE ur.username_normalized = s.username_normalized AND (%s)
                   )
                 ORDER BY s.username_normalized
-                """.formatted(scopeParameters), String.class, parameters.toArray());
+                """.formatted(scopeParameters, GLOBAL_ROLE_SQL), String.class, parameters.toArray());
         }
         return usernames.stream().map(this::assignmentFor).toList();
     }
@@ -98,8 +107,8 @@ public class RoleAdminService {
             || roomScopes.stream().distinct().count() != roomScopes.size()) {
             throw invalid("角色或房间范围列表无效");
         }
-        if (roleCodes.contains("M1_ADMIN") && !mayAssignGlobalRole) {
-            throw new M1ApiException(403, "FORBIDDEN", "只有 M1 全局管理员可以委派全局管理员角色");
+        if (!mayAssignGlobalRole && containsGlobalRole(roleCodes)) {
+            throw new M1ApiException(403, "FORBIDDEN", "只有 M1 全局管理员可以委派全局管理或新建房间权限");
         }
         if (!mayAssignGlobalRole) {
             if (authorizedRoomScopes == null || authorizedRoomScopes.isEmpty()
@@ -113,7 +122,7 @@ public class RoleAdminService {
                 WHERE ur.username_normalized = ?
                 """, String.class, username);
             if (currentScopes.isEmpty() || !authorizedRoomScopes.containsAll(currentScopes)
-                || currentRoles.contains("M1_ADMIN")) {
+                || containsGlobalRole(currentRoles)) {
                 throw new M1ApiException(403, "FORBIDDEN", "只能管理已有房间范围完全位于自己权限内的用户");
             }
         }
@@ -171,6 +180,13 @@ public class RoleAdminService {
             throw invalid("用户名必填且不能超过 64 个字符");
         }
         return username.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean containsGlobalRole(List<String> codes) {
+        if (codes.isEmpty()) return false;
+        return Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM m1_role r WHERE r.role_code IN (%s) AND (%s))
+            """.formatted(placeholders(codes.size()), GLOBAL_ROLE_SQL), Boolean.class, codes.toArray()));
     }
 
     private String placeholders(int count) {
