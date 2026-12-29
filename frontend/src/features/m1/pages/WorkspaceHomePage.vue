@@ -21,8 +21,7 @@ onMounted(async () => {
 
 <template>
   <section>
-    <p class="eyebrow">WORKSPACE</p>
-    <h1>工作区</h1>
+    <h1>资源功能区</h1>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <section class="empty-workspace">
       <p class="muted">从这里进入你有权限使用的校园资源功能。</p>

@@ -35,7 +35,7 @@ export const router = createRouter({
       meta: {
         requiresAuth: true,
         permission: "workspace:read",
-        title: "工作区",
+        title: "资源功能区",
       },
       children: [
         { path: "", component: WorkspaceHomePage },

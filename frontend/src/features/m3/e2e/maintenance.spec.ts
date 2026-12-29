@@ -9,7 +9,7 @@ test("workspace access alone grants no maintenance access", async ({
   await page.getByLabel("账号", { exact: true }).fill("rooms-only");
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByRole("button", { name: "登录工作区" }).click();
-  await expect(page.getByRole("heading", { name: "工作区" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "资源功能区" })).toBeVisible();
   await expect(page.locator('a[href="/app/m3"]')).toHaveCount(0);
   for (const path of ["/app/m3", "/app/m3/orders/1"]) {
     await page.goto(path);
@@ -34,7 +34,7 @@ for (const mode of ["internal", "external"] as const) {
       await page.getByRole("button", { name: "登录工作区" }).click();
       await expect(page).toHaveURL(/\/app\/?$/);
       await expect(
-        page.getByRole("heading", { name: "工作区", exact: true }),
+        page.getByRole("heading", { name: "资源功能区", exact: true }),
       ).toBeVisible();
       await page.getByRole("link", { name: /^物业报修/ }).click();
       await expect(page).toHaveURL(/\/app\/m3$/);
@@ -79,7 +79,7 @@ for (const mode of ["internal", "external"] as const) {
     await expect(page.getByRole("button", { name: "保存派单" })).toHaveCount(0);
     await page.getByRole("link", { name: "返回校园资源功能" }).click();
     await expect(
-      page.getByRole("heading", { name: "工作区", exact: true }),
+      page.getByRole("heading", { name: "资源功能区", exact: true }),
     ).toBeVisible();
     await page.goto("/app/m3");
     await page.getByRole("button", { name: "退出登录" }).click();
