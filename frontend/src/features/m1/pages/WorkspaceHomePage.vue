@@ -78,6 +78,14 @@ onMounted(async () => {
           >
         </RouterLink>
         <RouterLink
+          v-if="m1.user?.permissions.includes('m1:rooms:create')"
+          to="/app/m1/admin/rooms/new"
+          class="workspace-link"
+        >
+          <span>新建房间</span>
+          <span class="muted">登记教室、开放时段和初始座位 →</span>
+        </RouterLink>
+        <RouterLink
           v-if="m1.user?.permissions.includes('m1:rooms:manage')"
           to="/app/m1/admin/rooms"
           class="workspace-link"

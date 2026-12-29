@@ -32,6 +32,14 @@ public class M1AuthorizationService {
         if (!access.roles().contains(GLOBAL_ROLE)) throw forbidden();
     }
 
+    public void requireRoomCreation(CurrentIdentity identity, boolean hasInitialSeats) {
+        var access = requireAnyPermission(identity, "m1:rooms:create", "m1:rooms:manage");
+        if (access.roles().contains(GLOBAL_ROLE) && access.permissions().contains("m1:rooms:manage")) return;
+        if (!access.permissions().contains("m1:rooms:create")) throw forbidden();
+        // Legacy creation without a building and seats remains exclusive to global admins.
+        if (!hasInitialSeats) throw new M1ApiException(400, "INVALID_INPUT", "请选择楼宇并填写座位数量");
+    }
+
     public void requireRoomPermission(CurrentIdentity identity, String permission, String roomCode) {
         M1UserAccessService.UserAccess access = requirePermission(identity, permission);
         if (!access.roles().contains(GLOBAL_ROLE) && !access.roomScopes().contains(roomCode)) throw forbidden();
