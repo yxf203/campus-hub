@@ -29,7 +29,7 @@ Playwright官方说明：[`--with-deps`会同时安装浏览器和操作系统�
 ## 成员本人上传
 
 ```sh
-cd /Users/louis/code/campus-hub
+# 从仓库根目录执行
 git add .github/workflows/m3.yml \
   scripts/m3/prepare_ci_apt.py scripts/m3/test_prepare_ci_apt.py \
   docs/testing/m3-ci-timeout-2026-10-27.md \

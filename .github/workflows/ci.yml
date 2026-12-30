@@ -84,6 +84,7 @@ jobs:
         working-directory: .
         run: |
           node --check .github/ci/browser.mjs
+          python3 -B -m unittest discover -s .github/ci -p 'test_*.py' -v
           python3 -B -m unittest discover -s scripts/m3 -p 'test_*.py' -v
 
   backend:
@@ -123,13 +124,19 @@ jobs:
             m2) filter=('-Dtest=!edu/campus/identity/**') ;;
           esac
           mvn -B -ntp -f backend/pom.xml -pl "${{ matrix.module }}" \
-            -DfailIfNoTests=true "${filter[@]}" verify
-      - name: Save test reports
+            -DfailIfNoTests=true "${filter[@]}" verify > "$RUNNER_TEMP/maven-test.log" 2>&1
+      - name: Summarize test results without raw diagnostics
         if: always()
+        id: report
+        run: python3 -B .github/ci/summary.py backend/${{ matrix.module }}/target/surefire-reports
+      - name: Save public test counts
+        if: always() && steps.report.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: tests-${{ matrix.suite }}
-          path: backend/${{ matrix.module }}/target/surefire-reports/
+          path: ${{ runner.temp }}/test-summary.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Share the verified service
         if: matrix.suite != 'identity'
         uses: actions/upload-artifact@v4
@@ -148,13 +155,19 @@ jobs:
       - uses: actions/checkout@v4
       - *java
       - name: Verify M3 with embedded PostgreSQL
-        run: mvn -B -ntp -f backend/m3-maintenance/pom.xml -DfailIfNoTests=true verify
-      - name: Save test reports
+        run: mvn -B -ntp -f backend/m3-maintenance/pom.xml -DfailIfNoTests=true verify > "$RUNNER_TEMP/maven-test.log" 2>&1
+      - name: Summarize test results without raw diagnostics
         if: always()
+        id: report
+        run: python3 -B .github/ci/summary.py backend/m3-maintenance/target/surefire-reports
+      - name: Save public test counts
+        if: always() && steps.report.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: tests-m3
-          path: backend/m3-maintenance/target/surefire-reports/
+          path: ${{ runner.temp }}/test-summary.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Share the verified service
         uses: actions/upload-artifact@v4
         with:
@@ -178,15 +191,19 @@ jobs:
       - name: Exercise the real M1 service without repeating M3 unit tests
         run: |
           mvn -B -ntp -f backend/m3-maintenance/pom.xml -Preal-m1 \
-            -DfailIfNoTests=true test-compile failsafe:integration-test failsafe:verify
-      - name: Save integration diagnostics
+            -DfailIfNoTests=true test-compile failsafe:integration-test failsafe:verify > "$RUNNER_TEMP/maven-test.log" 2>&1
+      - name: Summarize test results without raw diagnostics
         if: always()
+        id: report
+        run: python3 -B .github/ci/summary.py backend/m3-maintenance/target/failsafe-reports
+      - name: Save public test counts
+        if: always() && steps.report.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: tests-real-m1
-          path: |
-            backend/m3-maintenance/target/failsafe-reports/
-            backend/m3-maintenance/target/m3-real-m1.log
+          path: ${{ runner.temp }}/test-summary.txt
+          if-no-files-found: error
+          retention-days: 7
 
   browser:
     name: E2E / ${{ matrix.label }}
@@ -239,26 +256,25 @@ jobs:
       - name: Run ${{ matrix.label }}
         if: matrix.suite != 'm3'
         env: *test-env
-        run: node .github/ci/browser.mjs "${{ matrix.suite }}"
+        run: node .github/ci/browser.mjs "${{ matrix.suite }}" > "$RUNNER_TEMP/browser.log" 2>&1
       - name: Run M3 browser fixture
         if: matrix.suite == 'm3'
         run: |
           mvn -B -ntp -f backend/m3-maintenance/pom.xml test-compile dependency:build-classpath \
             -Dmdep.outputFile=target/test-classpath.txt
-          node scripts/m3/browser-test.mjs
-      - name: Save browser diagnostics
+          node scripts/m3/browser-test.mjs > "$RUNNER_TEMP/browser.log" 2>&1
+      - name: Summarize test results without raw diagnostics
         if: always()
+        id: report
+        run: python3 -B .github/ci/summary.py "$RUNNER_TEMP/browser.xml"
+      - name: Save public test counts
+        if: always() && steps.report.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: browser-${{ matrix.suite }}
-          include-hidden-files: true
-          path: |
-            frontend/playwright-report/
-            frontend/test-results/
-            backend/m3-maintenance/target/m3-browser/
-            .local/ci/*.log
-            .local/m3/browser-fixture.log
-            .local/m3/browser-vite.log
+          path: ${{ runner.temp }}/test-summary.txt
+          if-no-files-found: error
+          retention-days: 7
 
   ecs_package:
     name: ECS / package and database upgrade

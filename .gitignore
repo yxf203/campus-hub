@@ -9,4 +9,16 @@ playwright-report/
 *.log
 .idea/
 .vscode/
+# Local credentials, session captures and encrypted backup files
+.env.*
 !**/.env.example
+demo-accounts*.json
+*.dpapi
+*.pem
+*.p12
+*.pfx
+*.ppk
+*.key
+storageState.json
+**/playwright/.auth/
+trace.zip
