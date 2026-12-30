@@ -183,5 +183,5 @@
 
 - [M1 计划](m1-test-plan.md) · [M2 计划与 T/I 编号](m2-test-plan.md) · [M3 计划](m3-test-plan.md) · [统一 CI 命令与报告](campus-ci.md) · [工作流](../../.github/workflows/ci.yml)
 - [页面导航回归](../../frontend/tests/e2e/workspace-navigation.spec.ts)使用 M1 管理员和学生权限，通用测试账户默认复用隔离库的 `member`，教室查询步骤需提供 `M2_E2E_ROOM`。
-- 后端按 `tests-m1`、`tests-m2`、`tests-m3` 和 `tests-real-m1` 核对具体测试名及跳过数。浏览器按 `browser-campus`、`browser-approval`、`browser-notifications`、`browser-m3` 查执行明细。确认对应环境开关和断言实际执行。前端单元测试随 Frontend 运行。
+- 后端按 `tests-m1`、`tests-m2`、`tests-m3` 和 `tests-real-m1` 核对执行和跳过数量。浏览器按 `browser-campus`、`browser-approval`、`browser-notifications`、`browser-m3` 查汇总计数。具体测试名及断言需对照源码和隔离环境下的本地报告，公开附件不含运行原文。前端单元测试随 Frontend 运行。
 - 每次变更需求，在对应模块原行或新增 A 行填写可验证结果、测试链接、未测分支及优先级。测试指向具体断言，记录关联提交和运行结果；若行号漂移，用文件内的测试名重新定位。复核后重新计数，人工结论与自动化覆盖分开保存。

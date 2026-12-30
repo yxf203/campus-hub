@@ -61,14 +61,14 @@
 
 ## 本机运行工具
 
-在当前分支的项目根目录执行。若继续使用此前 Mac 原工作区的工具，可在终端临时设置：
+请在仓库根目录执行以下命令。按根 README 准备 Java 21、Maven 3.9、Node 24。若使用放在项目内的 macOS 工具，可按本机解压后的目录名调整以下示例。
 
 ```sh
-export JAVA_HOME="/Users/louis/code/campus-hub/.tools/jdk-21.0.13+9/Contents/Home"
-export PATH="$JAVA_HOME/bin:/Users/louis/code/campus-hub/.tools/apache-maven-3.9.11/bin:/Users/louis/code/campus-hub/.tools/node/bin:$PATH"
+export JAVA_HOME="$PWD/.tools/jdk-21.0.13+9/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PWD/.tools/apache-maven-3.9.11/bin:$PWD/.tools/node/bin:$PATH"
 ```
 
-其他电脑按根 README 准备 Java 21、Maven 3.9、Node 24 即可。工具不会随 Git 上传。当前电脑的 Maven 下载缓存和代理设置位于 `.local/m3`；如网络需要系统代理，在下列 Maven 命令中额外加入 `-s /Users/louis/code/campus-hub/.local/m3/maven-settings.xml -Dmaven.repo.local=/Users/louis/code/campus-hub/.local/m3/m2`，不要把本机代理设置提交给全组。
+本机 Maven 代理和缓存可放在 `.local/m3`。需要代理时，在 Maven 命令中加上 `-s "$PWD/.local/m3/maven-settings.xml" -Dmaven.repo.local="$PWD/.local/m3/m2"`。请勿提交本机代理配置。
 
 ## 无需配置现有数据库的验证与演示
 
